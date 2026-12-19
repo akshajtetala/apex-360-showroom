@@ -1,0 +1,276 @@
+import { useMemo, useState } from 'react';
+import {
+  Compass,
+  Eye,
+  Move3d,
+  Pause,
+  Play,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import { CARS } from './data/cars';
+import { FilterCategory, InteriorHotspot, PaintLivery, VehicleSpec } from './types/car';
+import { CATEGORY_PILLS, ShowroomHeader } from './components/ShowroomHeader';
+import { VehicleInspectorPanel } from './components/VehicleInspectorPanel';
+import { VehicleSelectorRail } from './components/VehicleSelectorRail';
+import { VehicleStage3D, ViewMode } from './components/stage/VehicleStage3D';
+
+export function App() {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<FilterCategory>('All');
+  const [selectedCarId, setSelectedCarId] = useState<string>(CARS[0].id);
+  const [selectedLiveryId, setSelectedLiveryId] = useState<string>(CARS[0].paintLiveries[0].id);
+  const [viewMode, setViewMode] = useState<ViewMode>('exterior');
+  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [resetNonce, setResetNonce] = useState<number>(0);
+  const [activeHotspotId, setActiveHotspotId] = useState<string | null>(
+    CARS[0].interiorHotspots[0]?.id ?? null
+  );
+
+  // Category counts computed from the full 60-vehicle catalog
+  const categoryCounts = useMemo(() => {
+    const counts = {} as Record<FilterCategory, number>;
+    for (const pill of CATEGORY_PILLS) {
+      counts[pill] = pill === 'All' ? CARS.length : CARS.filter((c) => c.category === pill).length;
+    }
+    return counts;
+  }, []);
+
+  // Real-time search + category filtering
+  const filteredVehicles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return CARS.filter((car) => {
+      const matchesCategory = selectedCategory === 'All' || car.category === selectedCategory;
+      if (!matchesCategory) return false;
+      if (!q) return true;
+
+      const haystack = [
+        car.make,
+        car.model,
+        String(car.year),
+        car.category,
+        car.bodyStyle,
+        car.series ?? '',
+        car.priceOrTeam,
+        car.drivetrainOrEngine,
+        car.carNumber ? `#${car.carNumber}` : '',
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      return haystack.includes(q);
+    });
+  }, [searchQuery, selectedCategory]);
+
+  // Active vehicle (falls back to first filtered result if current car is filtered out)
+  const activeCar: VehicleSpec = useMemo(() => {
+    return (
+      filteredVehicles.find((c) => c.id === selectedCarId) ??
+      filteredVehicles[0] ??
+      CARS.find((c) => c.id === selectedCarId) ??
+      CARS[0]
+    );
+  }, [filteredVehicles, selectedCarId]);
+
+  const activeLivery: PaintLivery = useMemo(() => {
+    return (
+      activeCar.paintLiveries.find((l) => l.id === selectedLiveryId) ??
+      activeCar.paintLiveries[0]
+    );
+  }, [activeCar, selectedLiveryId]);
+
+  const activeHotspot: InteriorHotspot | null = useMemo(() => {
+    if (!activeHotspotId) return null;
+    return activeCar.interiorHotspots.find((h) => h.id === activeHotspotId) ?? null;
+  }, [activeCar, activeHotspotId]);
+
+  const handleSelectCar = (car: VehicleSpec) => {
+    setSelectedCarId(car.id);
+    setSelectedLiveryId(car.paintLiveries[0].id);
+    setActiveHotspotId(car.interiorHotspots[0]?.id ?? null);
+    setResetNonce((n) => n + 1);
+  };
+
+  const handleSelectHotspot = (hotspot: InteriorHotspot) => {
+    setActiveHotspotId(hotspot.id);
+    if (viewMode !== 'interior') {
+      setViewMode('interior');
+      setResetNonce((n) => n + 1);
+    }
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All');
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#050608] text-zinc-100">
+      <ShowroomHeader
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        selectedCategory={selectedCategory}
+        onSelectCategory={setSelectedCategory}
+        categoryCounts={categoryCounts}
+        filteredCount={filteredVehicles.length}
+        totalCount={CARS.length}
+      />
+
+      {/* Main Studio Stage + Inspector Grid */}
+      <main className="telemetry-grid mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-12">
+        {/* Interactive 3D Viewport */}
+        <div className="relative flex min-h-[430px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#06070a] shadow-2xl lg:col-span-8 lg:min-h-[600px]">
+          {/* Top-Left Vehicle Identity Overlay */}
+          <div className="pointer-events-none absolute left-4 top-4 z-10 flex flex-col gap-1">
+            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/10 bg-black/60 px-3 py-1 backdrop-blur-md">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: activeLivery.accent }}
+              />
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-200">
+                {activeCar.category}
+              </span>
+              {activeCar.series && (
+                <span className="hidden text-[11px] text-zinc-400 sm:inline">
+                  • {activeCar.series}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Top-Right View Mode Switcher */}
+          <div className="absolute right-4 top-4 z-10 flex flex-wrap items-center gap-2">
+            <div className="flex rounded-xl border border-white/15 bg-black/70 p-1 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => setViewMode('exterior')}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                  viewMode === 'exterior'
+                    ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Move3d className="h-3.5 w-3.5" />
+                <span>360° Exterior Spin</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('interior')}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                  viewMode === 'interior'
+                    ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>360° Interior / Cockpit View</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 3D Three.js Stage */}
+          <div className="h-full w-full flex-1">
+            <VehicleStage3D
+              car={activeCar}
+              livery={activeLivery}
+              viewMode={viewMode}
+              autoRotate={autoRotate}
+              resetNonce={resetNonce}
+              activeHotspotId={activeHotspot?.id ?? null}
+              onSelectHotspot={handleSelectHotspot}
+            />
+          </div>
+
+          {/* Bottom Stage Controls & Active Hotspot Callout */}
+          <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            {/* Active Interior Hotspot Card when inside cockpit */}
+            {viewMode === 'interior' && activeHotspot ? (
+              <div className="pointer-events-auto max-w-md rounded-xl border border-red-500/35 bg-zinc-950/90 p-3 shadow-xl backdrop-blur-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-red-400">
+                    <Sparkles className="h-3 w-3" />
+                    {activeHotspot.category}
+                  </span>
+                  <span className="text-[10px] text-zinc-500">Click pins to inspect</span>
+                </div>
+                <div className="mt-1 font-display text-sm font-bold text-white">
+                  {activeHotspot.label}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                  {activeHotspot.description}
+                </p>
+              </div>
+            ) : (
+              <div className="pointer-events-auto inline-flex w-fit items-center gap-2 rounded-xl border border-white/10 bg-black/65 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur-md">
+                <Compass className="h-3.5 w-3.5 text-red-400" />
+                <span>
+                  {viewMode === 'exterior'
+                    ? 'Drag to orbit 360° • Scroll to zoom'
+                    : 'Drag to look around 360° inside cockpit'}
+                </span>
+              </div>
+            )}
+
+            {/* Turntable & Camera Action Buttons */}
+            <div className="pointer-events-auto flex items-center gap-2 self-end">
+              {viewMode === 'exterior' && (
+                <button
+                  type="button"
+                  onClick={() => setAutoRotate((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold backdrop-blur-xl transition ${
+                    autoRotate
+                      ? 'border-red-500/50 bg-red-600/20 text-red-200 hover:bg-red-600/30'
+                      : 'border-white/15 bg-black/70 text-zinc-300 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  {autoRotate ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5" />
+                      <span>Auto-Rotate On</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Auto-Rotate</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setResetNonce((n) => n + 1)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/70 px-3 py-2 text-xs font-semibold text-zinc-200 backdrop-blur-xl transition hover:border-white/35 hover:text-white"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset Camera</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right-Hand Telemetry, Paint Swatches & Hotspot Inspector */}
+        <div className="lg:col-span-4">
+          <VehicleInspectorPanel
+            car={activeCar}
+            activeLivery={activeLivery}
+            onSelectLivery={(livery) => setSelectedLiveryId(livery.id)}
+            viewMode={viewMode}
+            activeHotspot={activeHotspot}
+            onSelectHotspot={handleSelectHotspot}
+          />
+        </div>
+      </main>
+
+      {/* Bottom Smooth-Scrolling Vehicle Selector Cards */}
+      <VehicleSelectorRail
+        vehicles={filteredVehicles}
+        selectedCarId={activeCar.id}
+        onSelectCar={handleSelectCar}
+        onResetFilters={handleResetFilters}
+      />
+    </div>
+  );
+}
+
+export default App;
