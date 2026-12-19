@@ -5,14 +5,14 @@ import { PaintLivery } from '../../types/car';
 export function getFinishProps(livery: PaintLivery) {
   switch (livery.finish) {
     case 'matte':
-      return { roughness: 0.62, metalness: 0.25, clearcoat: 0.1, clearcoatRoughness: 0.6 };
+      return { roughness: 0.58, metalness: 0.28, clearcoat: 0.08, clearcoatRoughness: 0.65 };
     case 'carbon':
-      return { roughness: 0.28, metalness: 0.45, clearcoat: 0.85, clearcoatRoughness: 0.15 };
+      return { roughness: 0.24, metalness: 0.5, clearcoat: 0.92, clearcoatRoughness: 0.12 };
     case 'metallic':
-      return { roughness: 0.22, metalness: 0.78, clearcoat: 0.95, clearcoatRoughness: 0.08 };
+      return { roughness: 0.18, metalness: 0.84, clearcoat: 0.98, clearcoatRoughness: 0.06 };
     case 'gloss':
     default:
-      return { roughness: 0.16, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.06 };
+      return { roughness: 0.12, metalness: 0.38, clearcoat: 1.0, clearcoatRoughness: 0.04 };
   }
 }
 
@@ -37,58 +37,88 @@ export const ProceduralWheel: React.FC<WheelProps> = ({
   isOffRoad = false,
   side = 'left',
 }) => {
-  const rimRadius = isOffRoad ? radius * 0.56 : isOpenWheel ? radius * 0.62 : radius * 0.68;
-  const spokeAngles = useMemo(() => [0, 1, 2, 3, 4].map((i) => (i * Math.PI * 2) / 5), []);
+  const rimRadius = isOffRoad ? radius * 0.55 : isOpenWheel ? radius * 0.61 : radius * 0.69;
+  const spokeAngles = useMemo(() => [0, 1, 2, 3, 4, 5, 6].map((i) => (i * Math.PI * 2) / 7), []);
   const outwardSign = side === 'left' ? 1 : -1;
+
+  // LatheGeometry for realistic rounded tire shoulders
+  const tireGeom = useMemo(() => {
+    const hw = width * 0.5;
+    const pts = [
+      new THREE.Vector2(rimRadius * 0.98, -hw * 0.88),
+      new THREE.Vector2(radius * 0.92, -hw),
+      new THREE.Vector2(radius, -hw * 0.72),
+      new THREE.Vector2(radius, hw * 0.72),
+      new THREE.Vector2(radius * 0.92, hw),
+      new THREE.Vector2(rimRadius * 0.98, hw * 0.88),
+    ];
+    const geom = new THREE.LatheGeometry(pts, 40);
+    geom.rotateZ(Math.PI / 2);
+    return geom;
+  }, [radius, width, rimRadius]);
+
+  useEffect(() => {
+    return () => tireGeom.dispose();
+  }, [tireGeom]);
 
   return (
     <group position={position}>
-      {/* Tire tread & sidewall */}
-      <mesh rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
-        <cylinderGeometry args={[radius, radius, width, 32]} />
-        <meshStandardMaterial color={isOffRoad ? '#18181b' : '#111215'} roughness={0.82} metalness={0.08} />
+      {/* Sculpted Tire with Rounded Shoulder */}
+      <mesh geometry={tireGeom} castShadow receiveShadow>
+        <meshStandardMaterial color={isOffRoad ? '#16181c' : '#0f1014'} roughness={0.82} metalness={0.08} />
       </mesh>
 
-      {/* Open-wheel sidewall stripe */}
+      {/* Open-wheel Pirelli-style sidewall ring */}
       {isOpenWheel && (
-        <mesh position={[outwardSign * (width * 0.505), 0, 0]} rotation={[0, outwardSign > 0 ? Math.PI / 2 : -Math.PI / 2, 0]}>
-          <ringGeometry args={[radius * 0.72, radius * 0.82, 36]} />
-          <meshStandardMaterial color={accentColor} roughness={0.4} side={THREE.DoubleSide} />
+        <mesh
+          position={[outwardSign * (width * 0.49), 0, 0]}
+          rotation={[0, outwardSign > 0 ? Math.PI / 2 : -Math.PI / 2, 0]}
+        >
+          <ringGeometry args={[radius * 0.72, radius * 0.81, 40]} />
+          <meshStandardMaterial color={accentColor} roughness={0.35} side={THREE.DoubleSide} />
         </mesh>
       )}
 
-      {/* Rim barrel */}
+      {/* Deep-dish Alloy Rim Barrel */}
       <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[rimRadius, rimRadius, width * 0.92, 24]} />
-        <meshStandardMaterial color={wheelColor} roughness={0.25} metalness={0.85} />
+        <cylinderGeometry args={[rimRadius, rimRadius, width * 0.84, 32]} />
+        <meshStandardMaterial color={wheelColor} roughness={0.22} metalness={0.9} />
       </mesh>
 
-      {/* Spokes */}
+      {/* Outer Rim Lip */}
+      <mesh position={[outwardSign * (width * 0.4), 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[rimRadius * 0.97, 0.015, 10, 32]} />
+        <meshStandardMaterial color="#a1a1aa" roughness={0.18} metalness={0.95} />
+      </mesh>
+
+      {/* Y-Spoke Forged Alloy Spokes */}
       {spokeAngles.map((angle, idx) => (
-        <mesh
-          key={idx}
-          position={[outwardSign * (width * 0.36), Math.sin(angle) * rimRadius * 0.45, Math.cos(angle) * rimRadius * 0.45]}
-          rotation={[angle, 0, 0]}
-        >
-          <boxGeometry args={[0.04, rimRadius * 0.85, 0.045]} />
-          <meshStandardMaterial color={wheelColor === '#09090b' ? '#27272a' : wheelColor} roughness={0.22} metalness={0.88} />
-        </mesh>
+        <group key={idx} rotation={[angle, 0, 0]}>
+          <mesh position={[outwardSign * (width * 0.34), rimRadius * 0.46, 0.025]} rotation={[0.18, 0, 0]}>
+            <boxGeometry args={[0.028, rimRadius * 0.86, 0.026]} />
+            <meshStandardMaterial color={wheelColor === '#09090b' ? '#3f3f46' : wheelColor} roughness={0.2} metalness={0.92} />
+          </mesh>
+          <mesh position={[outwardSign * (width * 0.34), rimRadius * 0.46, -0.025]} rotation={[-0.18, 0, 0]}>
+            <boxGeometry args={[0.028, rimRadius * 0.86, 0.026]} />
+            <meshStandardMaterial color={wheelColor === '#09090b' ? '#3f3f46' : wheelColor} roughness={0.2} metalness={0.92} />
+          </mesh>
+        </group>
       ))}
 
-      {/* Center lock / hub cap */}
-      <mesh position={[outwardSign * (width * 0.47), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[rimRadius * 0.24, rimRadius * 0.24, 0.05, 16]} />
-        <meshStandardMaterial color={accentColor} roughness={0.3} metalness={0.7} />
+      {/* Center Lock Nut */}
+      <mesh position={[outwardSign * (width * 0.42), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[rimRadius * 0.21, rimRadius * 0.24, 0.05, 18]} />
+        <meshStandardMaterial color={accentColor} roughness={0.25} metalness={0.75} />
       </mesh>
 
-      {/* Brake rotor + caliper */}
-      <mesh position={[-outwardSign * (width * 0.12), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[rimRadius * 0.74, rimRadius * 0.74, 0.03, 24]} />
-        <meshStandardMaterial color="#71717a" roughness={0.4} metalness={0.9} />
+      {/* Carbon-Ceramic Brake Rotor & Painted Caliper */}
+      <mesh position={[-outwardSign * (width * 0.08), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[rimRadius * 0.77, rimRadius * 0.77, 0.028, 32]} />
+        <meshStandardMaterial color="#52525b" roughness={0.38} metalness={0.88} />
       </mesh>
-      <mesh position={[-outwardSign * (width * 0.1), rimRadius * 0.38, -rimRadius * 0.32]}>
-        <boxGeometry args={[0.07, 0.12, 0.09]} />
-        <meshStandardMaterial color={accentColor} roughness={0.3} metalness={0.5} />
+      <mesh position={[-outwardSign * (width * 0.06), rimRadius * 0.4, -rimRadius * 0.36]}>
+        <boxGeometry args={[0.075, 0.13, 0.095]} />
+        <meshStandardMaterial color={accentColor} roughness={0.25} metalness={0.55} />
       </mesh>
     </group>
   );
@@ -143,7 +173,7 @@ export const NumberDecal: React.FC<NumberDecalProps> = ({
   return (
     <mesh position={position} rotation={rotation}>
       <planeGeometry args={size} />
-      <meshStandardMaterial map={texture} roughness={0.3} metalness={0.1} polygonOffset polygonOffsetFactor={-1} />
+      <meshStandardMaterial map={texture} roughness={0.25} metalness={0.1} polygonOffset polygonOffsetFactor={-1} />
     </mesh>
   );
 };
@@ -164,13 +194,11 @@ export function useTelemetryScreenTexture(
       ctx.fillStyle = '#07090e';
       ctx.fillRect(0, 0, 512, 256);
 
-      // Border glow
       ctx.strokeStyle = accentColor;
       ctx.lineWidth = 4;
       ctx.strokeRect(6, 6, 500, 244);
 
       if (mode === 'race') {
-        // Shift LEDs across top
         const ledColors = ['#22c55e', '#22c55e', '#22c55e', '#eab308', '#eab308', '#ef4444', '#ef4444', '#3b82f6'];
         ledColors.forEach((c, idx) => {
           ctx.fillStyle = c;
@@ -179,7 +207,6 @@ export function useTelemetryScreenTexture(
           ctx.fill();
         });
 
-        // Gear box
         ctx.fillStyle = '#111827';
         ctx.fillRect(204, 52, 104, 118);
         ctx.strokeStyle = '#374151';
@@ -192,7 +219,6 @@ export function useTelemetryScreenTexture(
         ctx.textBaseline = 'middle';
         ctx.fillText('4', 256, 114);
 
-        // Left / Right telemetry
         ctx.textAlign = 'left';
         ctx.fillStyle = '#9ca3af';
         ctx.font = 'bold 18px sans-serif';
@@ -213,7 +239,6 @@ export function useTelemetryScreenTexture(
         ctx.textAlign = 'center';
         ctx.fillText(title.toUpperCase().slice(0, 32), 256, 214);
       } else {
-        // Street / EV infotainment UI
         ctx.fillStyle = '#111827';
         ctx.fillRect(16, 16, 480, 44);
         ctx.fillStyle = accentColor;
@@ -221,13 +246,11 @@ export function useTelemetryScreenTexture(
         ctx.textAlign = 'left';
         ctx.fillText(title.slice(0, 28), 28, 45);
 
-        // Map/telemetry split
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(16, 72, 260, 164);
         ctx.strokeStyle = '#1e293b';
         ctx.strokeRect(16, 72, 260, 164);
 
-        // Route curve
         ctx.strokeStyle = accentColor;
         ctx.lineWidth = 5;
         ctx.beginPath();

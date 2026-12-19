@@ -1,19 +1,35 @@
 import { useMemo, useState } from 'react';
 import {
+  Camera,
   Compass,
   Eye,
+  Lightbulb,
   Move3d,
   Pause,
   Play,
   RotateCcw,
   Sparkles,
+  SunMedium,
 } from 'lucide-react';
 import { CARS } from './data/cars';
 import { FilterCategory, InteriorHotspot, PaintLivery, VehicleSpec } from './types/car';
 import { CATEGORY_PILLS, ShowroomHeader } from './components/ShowroomHeader';
 import { VehicleInspectorPanel } from './components/VehicleInspectorPanel';
 import { VehicleSelectorRail } from './components/VehicleSelectorRail';
-import { VehicleStage3D, ViewMode } from './components/stage/VehicleStage3D';
+import {
+  CameraPreset,
+  StudioTheme,
+  VehicleStage3D,
+  ViewMode,
+} from './components/stage/VehicleStage3D';
+
+const CAMERA_PRESETS: Array<{ id: CameraPreset; label: string }> = [
+  { id: 'hero', label: '3/4 Hero' },
+  { id: 'front', label: 'Front' },
+  { id: 'side', label: 'Profile' },
+  { id: 'rear', label: 'Rear' },
+  { id: 'top', label: 'Top Aero' },
+];
 
 export function App() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -23,11 +39,13 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('exterior');
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [resetNonce, setResetNonce] = useState<number>(0);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero');
+  const [headlightsOn, setHeadlightsOn] = useState<boolean>(true);
+  const [studioTheme, setStudioTheme] = useState<StudioTheme>('dark');
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(
     CARS[0].interiorHotspots[0]?.id ?? null
   );
 
-  // Category counts computed from the full 60-vehicle catalog
   const categoryCounts = useMemo(() => {
     const counts = {} as Record<FilterCategory, number>;
     for (const pill of CATEGORY_PILLS) {
@@ -36,7 +54,6 @@ export function App() {
     return counts;
   }, []);
 
-  // Real-time search + category filtering
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return CARS.filter((car) => {
@@ -62,7 +79,6 @@ export function App() {
     });
   }, [searchQuery, selectedCategory]);
 
-  // Active vehicle (falls back to first filtered result if current car is filtered out)
   const activeCar: VehicleSpec = useMemo(() => {
     return (
       filteredVehicles.find((c) => c.id === selectedCarId) ??
@@ -99,6 +115,12 @@ export function App() {
     }
   };
 
+  const handleSelectCameraPreset = (preset: CameraPreset) => {
+    setCameraPreset(preset);
+    setAutoRotate(false);
+    setResetNonce((n) => n + 1);
+  };
+
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedCategory('All');
@@ -119,10 +141,10 @@ export function App() {
       {/* Main Studio Stage + Inspector Grid */}
       <main className="telemetry-grid mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-12">
         {/* Interactive 3D Viewport */}
-        <div className="relative flex min-h-[430px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#06070a] shadow-2xl lg:col-span-8 lg:min-h-[600px]">
+        <div className="relative flex min-h-[450px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#050609] shadow-2xl lg:col-span-8 lg:min-h-[620px]">
           {/* Top-Left Vehicle Identity Overlay */}
-          <div className="pointer-events-none absolute left-4 top-4 z-10 flex flex-col gap-1">
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/10 bg-black/60 px-3 py-1 backdrop-blur-md">
+          <div className="pointer-events-none absolute left-4 top-4 z-10 flex flex-col gap-1.5">
+            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/10 bg-black/65 px-3 py-1 backdrop-blur-md">
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: activeLivery.accent }}
@@ -140,7 +162,7 @@ export function App() {
 
           {/* Top-Right View Mode Switcher */}
           <div className="absolute right-4 top-4 z-10 flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl border border-white/15 bg-black/70 p-1 backdrop-blur-xl">
+            <div className="flex rounded-xl border border-white/15 bg-black/75 p-1 backdrop-blur-xl">
               <button
                 type="button"
                 onClick={() => setViewMode('exterior')}
@@ -176,14 +198,16 @@ export function App() {
               viewMode={viewMode}
               autoRotate={autoRotate}
               resetNonce={resetNonce}
+              cameraPreset={cameraPreset}
+              headlightsOn={headlightsOn}
+              studioTheme={studioTheme}
               activeHotspotId={activeHotspot?.id ?? null}
               onSelectHotspot={handleSelectHotspot}
             />
           </div>
 
-          {/* Bottom Stage Controls & Active Hotspot Callout */}
-          <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            {/* Active Interior Hotspot Card when inside cockpit */}
+          {/* Bottom Stage Controls & Camera Angle Presets */}
+          <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between">
             {viewMode === 'interior' && activeHotspot ? (
               <div className="pointer-events-auto max-w-md rounded-xl border border-red-500/35 bg-zinc-950/90 p-3 shadow-xl backdrop-blur-xl">
                 <div className="flex items-center justify-between gap-2">
@@ -201,49 +225,100 @@ export function App() {
                 </p>
               </div>
             ) : (
-              <div className="pointer-events-auto inline-flex w-fit items-center gap-2 rounded-xl border border-white/10 bg-black/65 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur-md">
-                <Compass className="h-3.5 w-3.5 text-red-400" />
-                <span>
-                  {viewMode === 'exterior'
-                    ? 'Drag to orbit 360° • Scroll to zoom'
-                    : 'Drag to look around 360° inside cockpit'}
-                </span>
+              <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+                {viewMode === 'exterior' ? (
+                  <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/70 p-1 backdrop-blur-xl">
+                    <Camera className="ml-1.5 mr-0.5 h-3.5 w-3.5 text-zinc-400" />
+                    {CAMERA_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectCameraPreset(p.id)}
+                        className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                          cameraPreset === p.id
+                            ? 'bg-white/15 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/70 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur-md">
+                    <Compass className="h-3.5 w-3.5 text-red-400" />
+                    <span>Drag to look around 360° inside cockpit</span>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Turntable & Camera Action Buttons */}
-            <div className="pointer-events-auto flex items-center gap-2 self-end">
+            {/* Studio & Camera Action Buttons */}
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 self-end">
               {viewMode === 'exterior' && (
-                <button
-                  type="button"
-                  onClick={() => setAutoRotate((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold backdrop-blur-xl transition ${
-                    autoRotate
-                      ? 'border-red-500/50 bg-red-600/20 text-red-200 hover:bg-red-600/30'
-                      : 'border-white/15 bg-black/70 text-zinc-300 hover:border-white/30 hover:text-white'
-                  }`}
-                >
-                  {autoRotate ? (
-                    <>
-                      <Pause className="h-3.5 w-3.5" />
-                      <span>Auto-Rotate On</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5" />
-                      <span>Auto-Rotate</span>
-                    </>
-                  )}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setHeadlightsOn((v) => !v)}
+                    title="Toggle Headlights & Taillights"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold backdrop-blur-xl transition ${
+                      headlightsOn
+                        ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                        : 'border-white/15 bg-black/70 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Lightbulb className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Lights</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStudioTheme((t) => (t === 'dark' ? 'studio' : 'dark'))
+                    }
+                    title="Switch Studio Lighting"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/70 px-2.5 py-2 text-xs font-semibold text-zinc-300 backdrop-blur-xl transition hover:border-white/30 hover:text-white"
+                  >
+                    <SunMedium className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">
+                      {studioTheme === 'dark' ? 'Paddock' : 'Studio'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAutoRotate((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold backdrop-blur-xl transition ${
+                      autoRotate
+                        ? 'border-red-500/50 bg-red-600/20 text-red-200 hover:bg-red-600/30'
+                        : 'border-white/15 bg-black/70 text-zinc-300 hover:border-white/30 hover:text-white'
+                    }`}
+                  >
+                    {autoRotate ? (
+                      <>
+                        <Pause className="h-3.5 w-3.5" />
+                        <span>Auto-Rotate</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5" />
+                        <span>Rotate</span>
+                      </>
+                    )}
+                  </button>
+                </>
               )}
 
               <button
                 type="button"
-                onClick={() => setResetNonce((n) => n + 1)}
+                onClick={() => {
+                  setCameraPreset('hero');
+                  setResetNonce((n) => n + 1);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/70 px-3 py-2 text-xs font-semibold text-zinc-200 backdrop-blur-xl transition hover:border-white/35 hover:text-white"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Camera</span>
+                <span>Reset</span>
               </button>
             </div>
           </div>
