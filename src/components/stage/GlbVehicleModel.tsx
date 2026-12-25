@@ -4,69 +4,66 @@ import * as THREE from 'three';
 import { InteriorHotspot, PaintLivery, VehicleSpec } from '../../types/car';
 
 const DRACO_PATH = `${import.meta.env.BASE_URL}draco/`;
-export const DEFAULT_GLB_URL = `${import.meta.env.BASE_URL}models/ferrari.glb`;
 
-function getFinishParams(finish?: PaintLivery['finish']) {
+export function getVehicleModelUrl(car: VehicleSpec, customGlbUrl: string | null): string {
+  if (customGlbUrl) return customGlbUrl;
+  return `${import.meta.env.BASE_URL}models/${car.modelFile}`;
+}
+
+function getFinishParams(finish: PaintLivery['finish']) {
   switch (finish) {
     case 'matte':
-      return { metalness: 0.22, roughness: 0.58, clearcoat: 0.08, clearcoatRoughness: 0.68 };
+      return { metalness: 0.18, roughness: 0.62, clearcoat: 0.06, clearcoatRoughness: 0.7 };
     case 'carbon':
-      return { metalness: 0.48, roughness: 0.26, clearcoat: 0.88, clearcoatRoughness: 0.14 };
+      return { metalness: 0.45, roughness: 0.28, clearcoat: 0.85, clearcoatRoughness: 0.14 };
     case 'metallic':
-      return { metalness: 0.85, roughness: 0.17, clearcoat: 1.0, clearcoatRoughness: 0.05 };
+      return { metalness: 0.86, roughness: 0.18, clearcoat: 1.0, clearcoatRoughness: 0.05 };
     case 'gloss':
     default:
-      return { metalness: 0.42, roughness: 0.11, clearcoat: 1.0, clearcoatRoughness: 0.04 };
+      return { metalness: 0.35, roughness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.04 };
   }
 }
 
-// Materials that must NEVER be overwritten by dynamic body paint
-const PRESERVED_MATERIAL_KEYWORDS = [
+const PRESERVED_KEYWORDS = [
   'glass',
+  'window',
   'tire',
   'tyre',
   'rubber',
+  'pneu',
   'carbon',
+  'carbone',
   'leather',
   'interior',
   'carpet',
   'brake',
-  'caliper',
   'chrome',
   'light',
   'led',
-  'taillight',
+  'lamp',
   'projector',
   'plastic',
-  'metal_gray',
-  'metal_chrome',
+  'plas',
+  'metal',
   'ferrari_yellow',
   'dodgerblue',
-  'trim',
+  'wheel',
+  'suspension',
+  'plate',
+  'mirror',
+  'miror',
+  'alcnt',
+  'belt',
 ];
 
-const BODY_MATERIAL_KEYWORDS = [
-  'body_color',
-  'car_paint',
-  'carpaint',
-  'paint',
-  'bodywork',
-  'body',
-  'exterior',
-  'shell',
-  'livery',
-];
-
-function isPreservedMaterial(matName: string): boolean {
-  const m = matName.toLowerCase();
-  return PRESERVED_MATERIAL_KEYWORDS.some((kw) => m.includes(kw));
+function isGlassMaterial(name: string): boolean {
+  const m = name.toLowerCase();
+  return m.includes('glass') || m.includes('window');
 }
 
-function isBodyworkMaterial(matName: string, meshName: string): boolean {
-  if (isPreservedMaterial(matName)) return false;
-  const matLower = matName.toLowerCase();
-  const meshLower = meshName.toLowerCase();
-  return BODY_MATERIAL_KEYWORDS.some((kw) => matLower.includes(kw) || meshLower === kw);
+function isPreservedMaterial(name: string): boolean {
+  const m = name.toLowerCase();
+  return PRESERVED_KEYWORDS.some((kw) => m.includes(kw));
 }
 
 interface GlbVehicleModelProps {
@@ -74,10 +71,10 @@ interface GlbVehicleModelProps {
   livery: PaintLivery;
   modelUrl: string;
   isCustomModel: boolean;
-  showHotspots: boolean;
+  isInteriorView: boolean;
   activeHotspotId: string | null;
   onSelectHotspot: (hotspot: InteriorHotspot) => void;
-  onModelMeta?: (info: { meshCount: number; paintedCount: number }) => void;
+  onModelMeta?: (info: { meshCount: number }) => void;
 }
 
 export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
@@ -85,15 +82,16 @@ export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
   livery,
   modelUrl,
   isCustomModel,
-  showHotspots,
+  isInteriorView,
   activeHotspotId,
   onSelectHotspot,
   onModelMeta,
 }) => {
-  const { scene } = useGLTF(modelUrl, DRACO_PATH);
+  // Enable local Draco + built-in Meshopt decoders (needed for f1-2022.glb & f1-2026.glb)
+  const { scene } = useGLTF(modelUrl, DRACO_PATH, true);
 
-  // Clone scene & materials once per loaded model so cached GLTF is untouched
   const { normalizedScene, meshCount, boundsHeight } = useMemo(() => {
+    const wrapper = new THREE.Group();
     const clone = scene.clone(true);
     let meshes = 0;
 
@@ -111,40 +109,48 @@ export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
       }
     });
 
-    // Normalize scale & ground contact at y = 0, centered horizontally at (0, 0)
-    const box = new THREE.Box3().setFromObject(clone);
+    // Apply per-model orientation so all vehicles face -Z
+    clone.rotation.y = isCustomModel ? 0 : car.rotationY;
+    wrapper.add(clone);
+    wrapper.updateMatrixWorld(true);
+
+    // Measure oriented bounding box and normalize to targetLength, grounded at y=0
+    const box = new THREE.Box3().setFromObject(wrapper);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     box.getSize(size);
     box.getCenter(center);
 
     const maxHoriz = Math.max(size.x, size.z, 0.001);
-    const targetLength = 4.55;
-    const scale = targetLength / maxHoriz;
+    const targetLen = isCustomModel ? 4.6 : car.targetLength;
+    const scale = targetLen / maxHoriz;
 
-    clone.scale.setScalar(scale);
-    clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    wrapper.scale.setScalar(scale);
+    wrapper.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    wrapper.updateMatrixWorld(true);
 
-    const finalBox = new THREE.Box3().setFromObject(clone);
+    const finalBox = new THREE.Box3().setFromObject(wrapper);
     const finalSize = new THREE.Vector3();
     finalBox.getSize(finalSize);
 
     return {
-      normalizedScene: clone,
+      normalizedScene: wrapper,
       meshCount: meshes,
       boundsHeight: finalSize.y,
     };
-  }, [scene]);
+  }, [scene, car.rotationY, car.targetLength, isCustomModel]);
 
-  // Apply dynamic bodywork paint, metallic flake, and clearcoat gloss
+  // Apply dynamic bodywork paint & keep glass clear when inside the cockpit
   useEffect(() => {
     const finish = getFinishParams(livery.finish);
     const paintColor = new THREE.Color(livery.primary);
-    let paintedCount = 0;
+    const accentColor = new THREE.Color(livery.accent);
+    const exactBodySet = new Set(car.bodyMaterials.map((n) => n.toLowerCase()));
+    let painted = 0;
 
-    const applyPaint = (mat: THREE.Material) => {
+    const applyPaint = (mat: THREE.Material, color: THREE.Color) => {
       if ('color' in mat && mat.color instanceof THREE.Color) {
-        mat.color.copy(paintColor);
+        mat.color.copy(color);
       }
       if (mat instanceof THREE.MeshPhysicalMaterial) {
         mat.metalness = finish.metalness;
@@ -165,15 +171,48 @@ export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
 
       materials.forEach((mat) => {
         if (!mat) return;
-        if (isBodyworkMaterial(mat.name || '', mesh.name || '')) {
-          applyPaint(mat);
-          paintedCount++;
+        const name = (mat.name || '').toLowerCase();
+
+        // Keep cockpit sightlines clear through glass windows when inside
+        if (isGlassMaterial(name)) {
+          if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
+            if (!mat.userData.origOpacity) {
+              mat.userData.origOpacity = mat.opacity;
+              mat.userData.origTransparent = mat.transparent;
+            }
+            if (isInteriorView) {
+              mat.transparent = true;
+              mat.opacity = Math.min(mat.userData.origOpacity, 0.18);
+              mat.depthWrite = false;
+            } else {
+              mat.transparent = Boolean(mat.userData.origTransparent);
+              mat.opacity = mat.userData.origOpacity;
+              mat.depthWrite = true;
+            }
+            mat.needsUpdate = true;
+          }
+          return;
+        }
+
+        // Exact bodywork match for built-in verified models
+        if (!isCustomModel && exactBodySet.has(name)) {
+          applyPaint(mat, paintColor);
+          painted++;
+          return;
+        }
+
+        // Accent brake calipers on models that expose 'caliper-paint'
+        if (name === 'caliper-paint') {
+          if ('color' in mat && mat.color instanceof THREE.Color) {
+            mat.color.copy(accentColor);
+            mat.needsUpdate = true;
+          }
         }
       });
     });
 
-    // Fallback for custom uploaded .glb files whose body material has a non-standard name
-    if (paintedCount === 0 && isCustomModel) {
+    // Safe fallback for custom uploaded .glb files with arbitrary material names
+    if (painted === 0 && isCustomModel) {
       normalizedScene.traverse((obj) => {
         if (!(obj as THREE.Mesh).isMesh) return;
         const mesh = obj as THREE.Mesh;
@@ -181,51 +220,50 @@ export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
         materials.forEach((mat) => {
           if (!mat) return;
           if (!isPreservedMaterial(mat.name || '')) {
-            applyPaint(mat);
-            paintedCount++;
+            applyPaint(mat, paintColor);
           }
         });
       });
     }
 
-    onModelMeta?.({ meshCount, paintedCount });
-  }, [normalizedScene, livery, isCustomModel, meshCount, onModelMeta]);
+    onModelMeta?.({ meshCount });
+  }, [normalizedScene, car.bodyMaterials, livery, isCustomModel, isInteriorView, meshCount, onModelMeta]);
 
   return (
     <group>
       <primitive object={normalizedScene} />
 
-      {/* Interactive 3D Cockpit Hotspots */}
-      {showHotspots &&
+      {/* Interactive Cockpit Hotspots */}
+      {isInteriorView &&
         car.interiorHotspots.map((hotspot, index) => {
           const isActive = activeHotspotId === hotspot.id;
           const pos: [number, number, number] = [
             hotspot.position[0],
-            Math.min(hotspot.position[1], boundsHeight * 0.9),
+            Math.min(hotspot.position[1], Math.max(boundsHeight * 0.9, 0.85)),
             hotspot.position[2],
           ];
           return (
-            <Html key={hotspot.id} position={pos} center distanceFactor={1.9} zIndexRange={[20, 0]}>
+            <Html key={hotspot.id} position={pos} center distanceFactor={2.1} zIndexRange={[20, 0]}>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectHotspot(hotspot);
                 }}
-                className={`group flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-medium shadow-xl backdrop-blur-md transition-all ${
+                className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium shadow-lg backdrop-blur-md transition ${
                   isActive
-                    ? 'scale-110 border-red-400 bg-red-600/95 text-white ring-4 ring-red-500/30'
-                    : 'border-white/25 bg-zinc-950/85 text-zinc-100 hover:border-red-400 hover:bg-zinc-900'
+                    ? 'scale-105 border-white bg-neutral-100 text-neutral-950'
+                    : 'border-white/25 bg-neutral-950/85 text-neutral-100 hover:border-white/60'
                 }`}
               >
                 <span
-                  className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${
-                    isActive ? 'bg-white text-red-600' : 'bg-red-500 text-white'
+                  className={`flex h-3.5 w-3.5 items-center justify-center rounded-full font-mono text-[9px] font-semibold ${
+                    isActive ? 'bg-neutral-950 text-white' : 'bg-white/15 text-white'
                   }`}
                 >
                   {index + 1}
                 </span>
-                <span className="max-w-[115px] truncate">{hotspot.label.split('&')[0].trim()}</span>
+                <span className="max-w-[115px] truncate">{hotspot.label}</span>
               </button>
             </Html>
           );
@@ -233,5 +271,3 @@ export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
     </group>
   );
 };
-
-useGLTF.preload(DEFAULT_GLB_URL, DRACO_PATH);
