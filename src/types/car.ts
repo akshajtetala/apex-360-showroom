@@ -1,31 +1,14 @@
 export type VehicleCategory =
   | 'Formula 1'
   | 'NASCAR'
-  | 'Race & GT Cars'
-  | 'Supercars'
-  | 'Sports Cars'
-  | 'Electric'
-  | 'SUVs & Off-Road';
+  | 'Endurance & Hypercar'
+  | 'GT3 & Track';
 
 export type FilterCategory = 'All' | VehicleCategory;
 
-export type ChassisArchetype =
-  | 'formula1'
-  | 'nascar'
-  | 'prototype'
-  | 'gt_race'
-  | 'supercar'
-  | 'sports_car'
-  | 'electric'
-  | 'suv';
+export type SpeedUnit = 'MPH' | 'KM/H';
 
-export type InteriorArchetype =
-  | 'f1_cockpit'
-  | 'nascar_cockpit'
-  | 'gt_cockpit'
-  | 'street_luxury'
-  | 'street_ev'
-  | 'street_suv';
+export type CategoryBadge = 'F1' | 'NASCAR' | 'HYPERCAR' | 'GT3';
 
 export interface PaintLivery {
   id: string;
@@ -42,7 +25,7 @@ export interface InteriorHotspot {
   label: string;
   description: string;
   position: [number, number, number];
-  category: 'Controls' | 'Telemetry' | 'Safety' | 'Comfort' | 'Aero & Drive';
+  category: 'Controls' | 'Telemetry' | 'Safety' | 'Aero & Drive';
 }
 
 export interface VehicleSpec {
@@ -51,19 +34,16 @@ export interface VehicleSpec {
   make: string;
   model: string;
   category: VehicleCategory;
+  badge: CategoryBadge;
   bodyStyle: string;
-  series?: string;
-  carNumber?: string;
-  priceOrTeam: string;
+  series: string;
+  carNumber: string;
+  team: string;
   horsepower: string;
-  zeroToSixty: string;
-  topSpeed: string;
+  zeroToSixtySec: number;
+  topSpeedMph: number;
   drivetrainOrEngine: string;
-  weight?: string;
-  archetype: ChassisArchetype;
-  interiorType: InteriorArchetype;
-  hasSunroof?: boolean;
-  hasRearWing?: boolean;
+  weight: string;
   paintLiveries: PaintLivery[];
   interiorHotspots: InteriorHotspot[];
 }

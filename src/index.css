@@ -7,20 +7,22 @@
   body,
   #root {
     height: 100%;
+    width: 100%;
+    overflow: hidden;
     background-color: #050608;
     color: #f4f4f5;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 }
 
-/* Custom sleek scrollbar for paddock vehicle rail */
+/* Custom subtle scrollbars for floating drawers */
 .paddock-scroll::-webkit-scrollbar {
-  height: 6px;
-  width: 6px;
+  height: 4px;
+  width: 4px;
 }
 
 .paddock-scroll::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 9999px;
+  background: transparent;
 }
 
 .paddock-scroll::-webkit-scrollbar-thumb {
@@ -29,13 +31,5 @@
 }
 
 .paddock-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(239, 68, 68, 0.55);
-}
-
-/* Subtle telemetry grid backdrop */
-.telemetry-grid {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 32px 32px;
+  background: rgba(239, 68, 68, 0.6);
 }

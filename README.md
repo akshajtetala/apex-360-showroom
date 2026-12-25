@@ -1,38 +1,28 @@
-# Apex 360 Showroom
+# Apex 360 Showroom — Motorsport 3D Configurator
 
-A modern, responsive automotive and motorsport 3D showroom web application built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Three.js** (`@react-three/fiber` and `@react-three/drei`).
+A flagship, full-viewport 3D motorsport configurator built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Three.js** (`@react-three/fiber` + `@react-three/drei`).
 
-## Features
+## Highlights
 
-- **60-Vehicle Automotive & Motorsport Database (`src/data/cars.ts`)**:
-  - **Formula 1 (8 cars)**: Oracle Red Bull Racing RB20, Ferrari SF-24, Mercedes-AMG F1 W15, McLaren MCL38, Aston Martin AMR24, Williams FW46, Alpine A524, Visa Cash App RB VCARB 01.
-  - **NASCAR Cup Series (8 cars)**: Hendrick Motorsports #24 Camaro ZL1, Joe Gibbs Racing #11 Camry XSE, Team Penske #12 Mustang Dark Horse, 23XI Racing #45 Camry XSE, Trackhouse Racing #1 Camaro, RFK Racing #6 Mustang, Stewart-Haas #4 Mustang, Richard Childress Racing #8 Camaro.
-  - **Endurance, GT & Track Race Cars (10 cars)**: Porsche 963 LMDh, Ferrari 499P Hypercar, Lamborghini Huracán GT3 EVO2, Porsche 911 GT3 R (992), Corvette Z06 GT3.R, Ford Mustang GT3, Aston Martin Valkyrie AMR Pro, Mazda 787B, McLaren Senna GTR, Pagani Zonda R.
-  - **Production Supercars, Sports Cars, Electric & SUVs (34 cars)**: Porsche 911 GT3 RS, Ferrari SF90 Stradale, Lamborghini Revuelto, McLaren 750S, Bugatti Chiron Super Sport, Koenigsegg Jesko Absolut, Pagani Utopia, Tesla Model S Plaid, Lucid Air Sapphire, Porsche Taycan Turbo GT, Rimac Nevera, Rivian R1S, Ford Bronco Raptor, Mercedes-AMG G 63, and more.
-- **Real-Time Search & Quick-Filter Category Pills**: Filter across make, model, year, racing series, body style, team, or powertrain.
-- **360° Exterior Turntable Stage**: Smooth drag-to-orbit controls, zoom, Auto-Rotate, Reset Camera, studio floor reflections, and live paint/livery swatches across self-contained procedural 3D chassis archetypes (F1 open-wheel, NASCAR stock car, Le Mans prototype, GT3 race car, supercar/sports coupe, EV fastback, and rugged SUV).
-- **360° Interior / Cockpit Mode**: Driver's-seat 360-degree drag-to-look-around view that adapts between F1 yoke + titanium halo, NASCAR tubular roll cage + window net + switch panel, GT3 endurance telemetry, and street/EV/SUV cabins with clickable 3D info hotspots.
+- **Real `.glb` 3D Rendering & Offline Draco Decompression**: Uses `useGLTF` with local Draco decoders (`public/draco/`) and the official Three.js `ferrari.glb` (`public/models/ferrari.glb`) for zero-CORS high-detail rendering with a live loading progress bar.
+- **Dynamic Bodywork Paint & Material Finishes**: Traverses loaded `.glb` meshes (`scene.traverse`) to dynamically update body paint color, metallic flake, and clearcoat gloss (`Gloss`, `Metallic`, `Matte`, `Carbon`) while keeping glass, carbon fiber, tires, wheels, brakes, and interior leather intact.
+- **Custom `.GLB` Drop-In Studio**: Drag and drop or use **Upload .GLB** to inspect custom Formula 1, NASCAR, or GT3 `.glb` / `.gltf` models directly inside the studio stage.
+- **Strictly Motorsport-Only 26-Car Lineup (`src/data/cars.ts`)**:
+  - **Formula 1 (8)**: Red Bull RB20, Ferrari SF-24, Mercedes-AMG F1 W15, McLaren MCL38, Aston Martin AMR24, Williams FW46, Alpine A524, Visa Cash App RB VCARB 01.
+  - **NASCAR Cup Series (8)**: Hendrick #24, Joe Gibbs #11, Team Penske #12, 23XI #45, Trackhouse #1, RFK #6, Stewart-Haas #4, RCR #8.
+  - **Endurance & Hypercar (5)**: Ferrari 499P, Porsche 963 LMDh, Aston Martin Valkyrie AMR Pro, Mazda 787B, Pagani Zonda R.
+  - **GT3 & Track (5)**: Lamborghini Huracán GT3 EVO2, Porsche 911 GT3 R (992), Corvette Z06 GT3.R, Ford Mustang GT3, McLaren Senna GTR.
+- **Live Telemetry & `MPH / KM/H` Conversion**: Real-time unit switcher converting `Top Speed` and `0–60 mph` / `0–100 km/h` acceleration with tabular numerals.
+- **Full-Viewport Frosted-Glass UI**: `100vw × 100vh` canvas with collapsible vehicle browser drawer, collapsible telemetry/spec card, clickable 3D cockpit hotspots, smooth damped camera transitions (`Exterior 360°`, `Front 3/4`, `Rear 3/4`, `Wheel / Aero`, `Cockpit 360°`), and studio lighting toggle.
 
-## Local Setup
+## Local Development
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Start the development server
 npm run dev
-
-# 3. Type-check and build for production
 npm run build
-
-# 4. Preview the production build locally
-npm run preview
 ```
 
-## Tech Stack
+## Live Demo
 
-- React 18 + TypeScript
-- Vite 6
-- Tailwind CSS 3
-- Three.js + `@react-three/fiber` + `@react-three/drei`
-- Lucide React Icons
+https://akshajtetala.github.io/apex-360-showroom/
