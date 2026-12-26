@@ -1,131 +1,178 @@
 import React from 'react';
-import { ArrowRight, ArrowUpRight, Upload } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { ArrowRight, ArrowUpRight, Moon, Sun, Upload } from 'lucide-react';
 import { CARS, formatTopSpeed } from '../data/cars';
-import { FilterCategory, VehicleCategory, VehicleSpec } from '../types/car';
+import { FilterCategory, SpeedUnit, StudioTheme, VehicleCategory } from '../types/car';
 
 interface StartPageProps {
+  theme: StudioTheme;
+  unit: SpeedUnit;
+  onToggleTheme: () => void;
+  onToggleUnit: () => void;
   onEnterGarage: (category?: FilterCategory, carId?: string) => void;
-  onTriggerUpload: () => void;
+  onOpenUpload: () => void;
 }
 
 const CATEGORIES: Array<{ id: VehicleCategory; note: string }> = [
-  { id: 'Formula 1', note: 'Open-wheel single-seaters with onboard T-cam views' },
-  { id: 'GT & Track', note: 'Mid-engine V8 and GT3 endurance coupes' },
-  { id: 'Hypercars', note: 'Low-slung aero and V12 limited-run machines' },
-  { id: 'Street Icons', note: 'Classic Stuttgart and Japanese sports coupes' },
+  { id: 'F1', note: '2019–2023 Formula 1 cars with original team liveries' },
+  { id: 'WEC / LMH', note: 'Le Mans prototypes and endurance icons' },
+  { id: 'GT3 & DTM', note: 'FIA GT3 and German touring-car machines' },
+  { id: 'WRC / RALLY', note: 'Rally1 hybrid, Dakar, and Group A homologations' },
+  { id: 'HYPERCAR', note: 'Limited-production V12, W16, and hybrid flagships' },
+  { id: 'TRACK HOMOLOGATED', note: 'Road-homologated GT and track specials' },
 ];
 
-export const StartPage: React.FC<StartPageProps> = ({ onEnterGarage, onTriggerUpload }) => {
+export const StartPage: React.FC<StartPageProps> = ({
+  theme,
+  unit,
+  onToggleTheme,
+  onToggleUnit,
+  onEnterGarage,
+  onOpenUpload,
+}) => {
+  const isLight = theme === 'light';
+
   return (
-    <div className="min-h-screen w-full overflow-y-auto bg-[#0c0c0d] text-neutral-100">
-      {/* Minimal Header */}
-      <header className="sticky top-0 z-10 border-b border-white/[0.08] bg-[#0c0c0d]/90 backdrop-blur-md">
+    <div
+      className={`min-h-screen w-full overflow-y-auto transition-colors duration-300 ${
+        isLight ? 'bg-[#f4f4f5] text-zinc-900' : 'bg-[#09090b] text-zinc-100'
+      }`}
+    >
+      {/* Clean Minimal Header */}
+      <header
+        className={`sticky top-0 z-10 border-b backdrop-blur-xl transition-colors duration-300 ${
+          isLight
+            ? 'border-zinc-900/10 bg-[#f4f4f5]/85'
+            : 'border-white/10 bg-[#09090b]/85'
+        }`}
+      >
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 sm:px-8">
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center gap-2.5 text-left"
-          >
-            <span className="h-2 w-2 rounded-full bg-[#dc2626]" />
-            <span className="font-display text-sm font-semibold tracking-tight text-white">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2 w-2 rounded-full bg-red-600" />
+            <span className="font-display text-sm font-semibold tracking-tight">
               Apex Archive
             </span>
-          </button>
+          </div>
 
-          <nav className="flex items-center gap-5 text-xs text-neutral-400">
-            <a href="#collection" className="hidden transition hover:text-white sm:inline">
-              Collection
-            </a>
+          <div className="flex items-center gap-2.5 text-xs">
             <button
               type="button"
-              onClick={onTriggerUpload}
-              className="hidden transition hover:text-white sm:inline"
+              onClick={onToggleUnit}
+              className={`rounded-md border px-2.5 py-1 font-mono text-[10px] font-semibold transition ${
+                isLight
+                  ? 'border-zinc-900/15 bg-white text-zinc-700 hover:border-zinc-900/40'
+                  : 'border-white/15 bg-zinc-900 text-zinc-300 hover:border-white/35'
+              }`}
             >
-              Upload .glb
+              {unit}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label="Toggle light or dark studio theme"
+              className={`rounded-md border p-1.5 transition ${
+                isLight
+                  ? 'border-zinc-900/15 bg-white text-zinc-700 hover:border-zinc-900/40'
+                  : 'border-white/15 bg-zinc-900 text-zinc-300 hover:border-white/35'
+              }`}
+            >
+              {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
             </button>
             <button
               type="button"
               onClick={() => onEnterGarage('All')}
-              className="rounded-md bg-neutral-100 px-3.5 py-1.5 font-medium text-neutral-950 transition hover:bg-white"
+              className={`rounded-md px-3.5 py-1.5 font-medium transition ${
+                isLight
+                  ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+                  : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+              }`}
             >
-              Open garage
+              Enter showroom
             </button>
-          </nav>
+          </div>
         </div>
       </header>
 
-      {/* Editorial Hero — Zero 3D car rendered before entering */}
-      <main className="mx-auto max-w-6xl px-6 pb-20 pt-20 sm:px-8 sm:pt-28">
-        <section className="max-w-3xl">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-neutral-500">
-            {CARS.length} vehicles · 4 classes · Local .glb models
+      {/* Editorial Hero — Zero 3D car shown first */}
+      <main className="mx-auto max-w-6xl px-6 pb-20 pt-16 sm:px-8 sm:pt-24">
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="max-w-3xl"
+        >
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] opacity-55">
+            {CARS.length} real production &amp; motorsport models · Zero concepts
           </p>
 
-          <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.08] tracking-tight text-white sm:text-6xl">
-            Every car loads its own 3D model.
+          <h1 className="mt-4 font-display text-4xl font-semibold leading-[1.06] tracking-tight sm:text-6xl">
+            Real cars, original liveries, full 360° studio.
           </h1>
 
-          <p className="mt-6 max-w-xl text-base leading-relaxed text-neutral-400 sm:text-lg">
-            Browse a curated garage of Formula 1 cars, GT coupes, hypercars, and street classics.
-            Inspect exteriors in 360°, step inside the cockpit or onboard camera, swap paint
-            finishes, or drop in your own <code className="font-mono text-sm text-neutral-200">.glb</code> file.
+          <p className="mt-5 max-w-xl text-base leading-relaxed opacity-65 sm:text-lg">
+            Every vehicle in this showroom loads its own verified <code className="font-mono text-sm">.glb</code> model
+            with authentic textures intact — complete with H-pattern gear switching, chapter zooms,
+            cockpit views, launch comparisons, and Light/Dark cyclorama lighting.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => onEnterGarage('All')}
-              className="inline-flex items-center gap-2 rounded-md bg-neutral-100 px-5 py-2.5 text-sm font-medium text-neutral-950 transition hover:bg-white"
+              className={`inline-flex items-center gap-2 rounded-md px-5 py-2.5 text-sm font-medium transition ${
+                isLight
+                  ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+                  : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+              }`}
             >
-              <span>Enter garage</span>
+              <span>Enter showroom</span>
               <ArrowRight className="h-4 w-4" />
             </button>
-
             <button
               type="button"
-              onClick={onTriggerUpload}
-              className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-transparent px-4 py-2.5 text-sm font-medium text-neutral-200 transition hover:border-white/35 hover:text-white"
+              onClick={onOpenUpload}
+              className={`inline-flex items-center gap-2 rounded-md border px-4 py-2.5 text-sm font-medium transition ${
+                isLight
+                  ? 'border-zinc-900/20 hover:border-zinc-900/50'
+                  : 'border-white/20 hover:border-white/45'
+              }`}
             >
-              <Upload className="h-4 w-4 text-neutral-400" />
-              <span>Load custom .glb</span>
+              <Upload className="h-4 w-4 opacity-70" />
+              <span>Upload .glb</span>
             </button>
           </div>
-        </section>
+        </motion.section>
 
         {/* Quiet Stats Strip */}
-        <section className="mt-20 grid grid-cols-2 gap-6 border-y border-white/[0.08] py-7 sm:grid-cols-4">
+        <section className="mt-16 grid grid-cols-2 gap-6 border-y border-current/10 py-6 sm:grid-cols-4">
           <div>
-            <div className="font-mono text-2xl font-medium tabular-nums text-white">
-              {CARS.length}
-            </div>
-            <div className="mt-1 text-xs text-neutral-500">Distinct .glb files</div>
+            <div className="font-mono text-2xl font-semibold tabular-nums">{CARS.length}</div>
+            <div className="mt-1 text-xs opacity-55">Verified real .glb cars</div>
           </div>
           <div>
-            <div className="font-mono text-2xl font-medium tabular-nums text-white">4</div>
-            <div className="mt-1 text-xs text-neutral-500">Vehicle classes</div>
+            <div className="font-mono text-2xl font-semibold tabular-nums">6</div>
+            <div className="mt-1 text-xs opacity-55">Motorsport &amp; GT classes</div>
           </div>
           <div>
-            <div className="font-mono text-2xl font-medium tabular-nums text-white">
-              MPH / KM/H
-            </div>
-            <div className="mt-1 text-xs text-neutral-500">Live spec conversion</div>
+            <div className="font-mono text-2xl font-semibold tabular-nums">1–6</div>
+            <div className="mt-1 text-xs opacity-55">H-pattern gear switcher</div>
           </div>
           <div>
-            <div className="font-mono text-2xl font-medium tabular-nums text-white">360°</div>
-            <div className="mt-1 text-xs text-neutral-500">Orbit &amp; cockpit look</div>
+            <div className="font-mono text-2xl font-semibold tabular-nums">360°</div>
+            <div className="mt-1 text-xs opacity-55">Exterior &amp; cockpit look</div>
           </div>
         </section>
 
-        {/* Editorial Collection Index */}
-        <section id="collection" className="mt-20">
-          <div className="mb-8 flex items-end justify-between border-b border-white/[0.08] pb-4">
-            <h2 className="font-display text-xl font-medium text-white">Collection</h2>
-            <span className="font-mono text-[11px] text-neutral-500">Select a class or car</span>
+        {/* Collection Index */}
+        <section className="mt-16">
+          <div className="mb-8 flex items-end justify-between border-b border-current/10 pb-3">
+            <h2 className="font-display text-xl font-medium">Garage Index</h2>
+            <span className="font-mono text-[11px] opacity-55">Pick a class or car</span>
           </div>
 
           <div className="flex flex-col gap-12">
             {CATEGORIES.map(({ id, note }) => {
-              const items: VehicleSpec[] = CARS.filter((c) => c.category === id);
+              const items = CARS.filter((c) => c.category === id);
               return (
                 <div key={id} className="grid grid-cols-1 gap-6 md:grid-cols-12">
                   <div className="md:col-span-4">
@@ -134,40 +181,45 @@ export const StartPage: React.FC<StartPageProps> = ({ onEnterGarage, onTriggerUp
                       onClick={() => onEnterGarage(id)}
                       className="group inline-flex items-center gap-1.5 text-left"
                     >
-                      <h3 className="font-display text-lg font-medium text-white group-hover:underline">
+                      <h3 className="font-display text-base font-semibold group-hover:underline">
                         {id}
                       </h3>
-                      <ArrowUpRight className="h-4 w-4 text-neutral-500 transition group-hover:text-white" />
+                      <ArrowUpRight className="h-4 w-4 opacity-45 transition group-hover:opacity-100" />
                     </button>
-                    <p className="mt-1.5 text-xs leading-relaxed text-neutral-500">{note}</p>
+                    <p className="mt-1 text-xs opacity-55">
+                      {note} ({items.length})
+                    </p>
                   </div>
 
-                  <div className="divide-y divide-white/[0.07] border-t border-white/[0.07] md:col-span-8">
+                  <div className="divide-y divide-current/10 border-t border-current/10 md:col-span-8">
                     {items.map((car) => (
                       <button
                         key={car.id}
                         type="button"
                         onClick={() => onEnterGarage(id, car.id)}
-                        className="group flex w-full items-center justify-between gap-4 py-4 text-left transition hover:bg-white/[0.02]"
+                        className="group flex w-full items-center justify-between gap-4 py-3 text-left transition hover:bg-current/[0.03]"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2.5">
-                            <span className="font-mono text-xs tabular-nums text-neutral-500">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: car.accentColor }}
+                            />
+                            <span className="font-mono text-xs tabular-nums opacity-50">
                               {car.year}
                             </span>
-                            <span className="truncate text-sm font-medium text-neutral-100 group-hover:text-white">
+                            <span className="truncate text-sm font-medium">
                               {car.make} {car.model}
                             </span>
                           </div>
-                          <div className="mt-1 truncate font-mono text-[11px] text-neutral-500">
-                            {car.modelFile} · {car.drivetrainOrEngine}
+                          <div className="mt-0.5 truncate pl-4 font-mono text-[10px] opacity-45">
+                            {car.series}
                           </div>
                         </div>
-
-                        <div className="hidden shrink-0 items-center gap-6 font-mono text-xs tabular-nums text-neutral-400 sm:flex">
-                          <span>{car.zeroToSixtySec.toFixed(1)} s</span>
-                          <span className="w-16 text-right text-neutral-200">
-                            {formatTopSpeed(car.topSpeedMph, 'MPH')}
+                        <div className="hidden shrink-0 items-center gap-5 font-mono text-xs tabular-nums opacity-70 sm:flex">
+                          <span>{car.zeroToSixtySec.toFixed(2)} s</span>
+                          <span className="w-16 text-right font-medium opacity-100">
+                            {formatTopSpeed(car.topSpeedMph, unit)}
                           </span>
                         </div>
                       </button>
@@ -179,18 +231,12 @@ export const StartPage: React.FC<StartPageProps> = ({ onEnterGarage, onTriggerUp
           </div>
         </section>
 
-        {/* Quiet Footer with Honest MIT Attributions */}
-        <footer className="mt-24 border-t border-white/[0.08] pt-8 text-xs text-neutral-500">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row">
-            <div>Apex Archive · Akshaj Tetala</div>
-            <div className="max-w-lg sm:text-right">
-              3D assets (MIT):{' '}
-              <span className="text-neutral-400">
-                BadCodesGG/interactive-f1, mrdoob/three.js, matt-pulsipher/GT3-revisited,
-                hunghdvn/car-racing
-              </span>
-            </div>
+        {/* Clean Legal Disclaimer & Attribution */}
+        <footer className="mt-20 flex flex-col justify-between gap-3 border-t border-current/10 pt-6 text-xs opacity-55 sm:flex-row">
+          <div>
+            Fan project, not linked to the brands. Performance figures are reference estimates.
           </div>
+          <div>3D assets: CC BY &amp; MIT creators via Sketchfab / Three.js / GitHub</div>
         </footer>
       </main>
     </div>

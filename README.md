@@ -1,30 +1,29 @@
-# Apex Archive — 3D Vehicle Garage
+# Apex Archive — 3D Motorsport & Production Vehicle Studio
 
-A minimal 3D vehicle viewer built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Three.js** (`@react-three/fiber` + `@react-three/drei`).
+A flagship 3D vehicle showroom built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, **Framer Motion**, and **Three.js** (`@react-three/fiber` + `@react-three/drei`).
 
-Opens on an editorial **Start Page** before loading any 3D canvas. Every vehicle inside the garage loads its **own distinct `.glb` model** (no duplicate placeholders), stored locally in `public/models/` with offline Draco (`public/draco/`) and Meshopt decoding.
+Opens on a calm editorial **Start Page** before loading WebGL. All **33 verified real-world `.glb` models** (zero concepts, zero fictional builds, zero external texture URIs) live locally in `public/models/` with offline Draco and Meshopt decompression.
 
-## Included 3D Models (9 Distinct `.glb` Files)
+## Highlights
 
-| Vehicle | Class | File | Attribution (MIT) |
-| --- | --- | --- | --- |
-| 2026 Formula 1 Regulation Concept | Formula 1 | `f1-2026.glb` | `BadCodesGG/interactive-f1` |
-| 2022 Formula 1 Ground-Effect Chassis | Formula 1 | `f1-2022.glb` | `BadCodesGG/interactive-f1` |
-| Ferrari 458 Italia | GT & Track | `ferrari.glb` | `mrdoob/three.js` |
-| Apex Concept GT3 Endurance Coupe | GT & Track | `concept-gt3.glb` | `matt-pulsipher/GT3-revisited` |
-| Lamborghini Terzo Millennio | Hypercars | `terzo.glb` | `hunghdvn/car-racing` |
-| Lamborghini Centenario LP 770-4 | Hypercars | `centenario.glb` | `hunghdvn/car-racing` |
-| Porsche 911 Carrera S | Street Icons | `porsche-carrera.glb` | `hunghdvn/car-racing` |
-| Nissan Skyline GT-R (R34) | Street Icons | `r34.glb` | `hunghdvn/car-racing` |
-| Nissan Silvia Spec-R (S15) | Street Icons | `s15.glb` | `hunghdvn/car-racing` |
+- **33 Real Production & Motorsport `.glb` Cars** across `F1` (6), `WEC / LMH` (3), `GT3 & DTM` (2), `WRC / RALLY` (4), `HYPERCAR` (6), and `TRACK HOMOLOGATED` (12).
+- **Authentic Liveries by Default**: Original UV textures, sponsors, and decals load untouched. Clicking a custom paint swatch overrides only the car's bodywork material (preserving glass, carbon fiber, tires, chrome, brakes, and interiors), with one-click **Orig** restore.
+- **Fixed 360° Cockpit / Onboard Views**: Double-sided interior materials (`THREE.DoubleSide`), softened glass opacity inside cabins, cockpit fill bounce light, and a collision-free first-person look-around camera.
+- **Interactive Studio Controls**:
+  - **H-Pattern Gear-Stick Slider** (6-speed paginated gate for browsing the entire garage)
+  - **Braking Speed-Streak Transitions** tinted to the active car's accent color
+  - **Speedometer Gauge** (`-120°` to `+120°` needle synced with `MPH / KM/H`)
+  - **One Detail Per Chapter** camera zooms (`Showroom`, `Front / Lights`, `Engine / Aero`, `Diffuser / Wing`, `Wheels / Brakes`, `Cockpit`)
+  - **0–60 mph Launch Preview & Comparison Modal** (head-to-head acceleration, top speed, horsepower, power-to-weight)
+  - **Light / Dark Studio Theme Toggle** (persisted in `localStorage`, smoothly cross-fading UI + 3D cyclorama lighting with **zero `.glb` reload**)
+  - **Custom `.GLB` Uploader** with metadata form (Series, Name, 0–60 mph, Top Speed, HP)
 
-## Features
+## Missing Series Drop-In Checklist
 
-- **Editorial Start Page** before entering the 3D garage (no WebGL canvas until you click *Enter garage*).
-- **Distinct `.glb` model per vehicle** with exact per-model bodywork material targeting (preserving glass, carbon fiber, tires, chrome, brakes, and leather).
-- **Working 360° Cockpit / Onboard Cam**: Dedicated first-person look-around controller (no `OrbitControls` clipping), interior fill light, and automatic glass softening inside closed cabins.
-- **Custom `.glb` / `.gltf` Upload**: Drag and drop or pick any local model.
-- **Live `MPH / KM/H` Spec Conversion** for Top Speed and `0–60 mph` / `0–100 km/h`.
+No verified CC-BY `.glb` assets were available for these series in our source set — drop them in anytime via **Upload .GLB**:
+- **NASCAR Cup Series**: Chevrolet Camaro ZL1 / Toyota Camry XSE / Ford Mustang Dark Horse
+- **INDYCAR Series**: Dallara IR-18 Honda / Chevrolet
+- **Formula E (Gen3)**: Jaguar I-Type 6 / Porsche 99X Electric
 
 ## Development
 
@@ -34,6 +33,4 @@ npm run dev
 npm run build
 ```
 
-## Live Demo
-
-https://akshajtetala.github.io/apex-360-showroom/
+> *Fan project, not linked to the brands. Performance figures are reference estimates. 3D models are licensed under CC BY / MIT via Sketchfab, Three.js, and GitHub contributors.*

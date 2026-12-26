@@ -1,28 +1,57 @@
 import React, { useEffect, useMemo } from 'react';
 import { Html, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { InteriorHotspot, PaintLivery, VehicleSpec } from '../../types/car';
+import {
+  CameraChapter,
+  PaintSwatch,
+  SpeedUnit,
+  StudioTheme,
+  VehicleSpec,
+} from '../../types/car';
+import { formatTopSpeed, formatZeroToSixty } from '../../data/cars';
 
 const DRACO_PATH = `${import.meta.env.BASE_URL}draco/`;
 
-export function getVehicleModelUrl(car: VehicleSpec, customGlbUrl: string | null): string {
-  if (customGlbUrl) return customGlbUrl;
+export interface ModelBounds {
+  width: number;
+  height: number;
+  length: number;
+  meshCount: number;
+}
+
+export function getModelUrl(car: VehicleSpec): string {
+  if (car.customUrl) return car.customUrl;
   return `${import.meta.env.BASE_URL}models/${car.modelFile}`;
 }
 
-function getFinishParams(finish: PaintLivery['finish']) {
+function getFinishParams(finish: PaintSwatch['finish']) {
   switch (finish) {
     case 'matte':
-      return { metalness: 0.18, roughness: 0.62, clearcoat: 0.06, clearcoatRoughness: 0.7 };
+      return { metalness: 0.18, roughness: 0.62, clearcoat: 0.06, clearcoatRoughness: 0.72 };
     case 'carbon':
       return { metalness: 0.45, roughness: 0.28, clearcoat: 0.85, clearcoatRoughness: 0.14 };
     case 'metallic':
       return { metalness: 0.86, roughness: 0.18, clearcoat: 1.0, clearcoatRoughness: 0.05 };
     case 'gloss':
     default:
-      return { metalness: 0.35, roughness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.04 };
+      return { metalness: 0.34, roughness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.04 };
   }
 }
+
+const INTERIOR_KEYWORDS = [
+  'interior',
+  'cockpit',
+  'seat',
+  'leather',
+  'carpet',
+  'dash',
+  'cab',
+  'alcnt',
+  'fabric',
+  'cloth',
+  'trim',
+  'mainint',
+];
 
 const PRESERVED_KEYWORDS = [
   'glass',
@@ -35,7 +64,10 @@ const PRESERVED_KEYWORDS = [
   'carbone',
   'leather',
   'interior',
+  'cockpit',
+  'seat',
   'carpet',
+  'dash',
   'brake',
   'chrome',
   'light',
@@ -44,21 +76,25 @@ const PRESERVED_KEYWORDS = [
   'projector',
   'plastic',
   'plas',
-  'metal',
-  'ferrari_yellow',
-  'dodgerblue',
   'wheel',
+  'rim',
   'suspension',
   'plate',
   'mirror',
   'miror',
   'alcnt',
   'belt',
+  'caliper',
 ];
 
 function isGlassMaterial(name: string): boolean {
   const m = name.toLowerCase();
   return m.includes('glass') || m.includes('window');
+}
+
+function isInteriorMaterial(name: string): boolean {
+  const m = name.toLowerCase();
+  return INTERIOR_KEYWORDS.some((kw) => m.includes(kw));
 }
 
 function isPreservedMaterial(name: string): boolean {
@@ -68,30 +104,33 @@ function isPreservedMaterial(name: string): boolean {
 
 interface GlbVehicleModelProps {
   car: VehicleSpec;
-  livery: PaintLivery;
-  modelUrl: string;
-  isCustomModel: boolean;
-  isInteriorView: boolean;
-  activeHotspotId: string | null;
-  onSelectHotspot: (hotspot: InteriorHotspot) => void;
-  onModelMeta?: (info: { meshCount: number }) => void;
+  paintOverride: PaintSwatch | null;
+  chapter: CameraChapter;
+  theme: StudioTheme;
+  unit: SpeedUnit;
+  showFloatingLabel: boolean;
+  onOpenSpecs: () => void;
+  onSelectChapter: (chapter: CameraChapter) => void;
+  onModelBounds: (bounds: ModelBounds) => void;
 }
 
 export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
   car,
-  livery,
-  modelUrl,
-  isCustomModel,
-  isInteriorView,
-  activeHotspotId,
-  onSelectHotspot,
-  onModelMeta,
+  paintOverride,
+  chapter,
+  theme,
+  unit,
+  showFloatingLabel,
+  onOpenSpecs,
+  onSelectChapter,
+  onModelBounds,
 }) => {
-  // Enable local Draco + built-in Meshopt decoders (needed for f1-2022.glb & f1-2026.glb)
-  const { scene } = useGLTF(modelUrl, DRACO_PATH, true);
+  const url = getModelUrl(car);
+  const { scene } = useGLTF(url, DRACO_PATH, true);
 
-  const { normalizedScene, meshCount, boundsHeight } = useMemo(() => {
-    const wrapper = new THREE.Group();
+  // Clone scene + snapshot every original material color/map/finish once per model load
+  const { wrapper, bounds } = useMemo(() => {
+    const outer = new THREE.Group();
     const clone = scene.clone(true);
     let meshes = 0;
 
@@ -102,168 +141,265 @@ export const GlbVehicleModel: React.FC<GlbVehicleModelProps> = ({
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
-      if (Array.isArray(mesh.material)) {
-        mesh.material = mesh.material.map((m) => m.clone());
-      } else if (mesh.material) {
-        mesh.material = mesh.material.clone();
-      }
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const clonedMats = mats.map((m) => {
+        if (!m) return m;
+        const c = m.clone();
+        const name = (c.name || '').toLowerCase();
+
+        // Snapshot original PBR state so "Original Livery" restores it verbatim
+        if (c instanceof THREE.MeshStandardMaterial || c instanceof THREE.MeshPhysicalMaterial) {
+          c.userData.origColor = c.color.clone();
+          c.userData.origMetalness = c.metalness;
+          c.userData.origRoughness = c.roughness;
+          c.userData.origOpacity = c.opacity;
+          c.userData.origTransparent = c.transparent;
+          c.userData.origDepthWrite = c.depthWrite;
+          c.userData.origSide = c.side;
+          c.userData.origMap = c.map;
+          if (c instanceof THREE.MeshPhysicalMaterial) {
+            c.userData.origClearcoat = c.clearcoat;
+            c.userData.origClearcoatRoughness = c.clearcoatRoughness;
+          }
+        }
+
+        // Prevent invisible backfaces inside cockpit cabins
+        if (isInteriorMaterial(name)) {
+          c.side = THREE.DoubleSide;
+        }
+        return c;
+      });
+
+      mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
     });
 
-    // Apply per-model orientation so all vehicles face -Z
-    clone.rotation.y = isCustomModel ? 0 : car.rotationY;
-    wrapper.add(clone);
-    wrapper.updateMatrixWorld(true);
+    outer.add(clone);
+    outer.updateMatrixWorld(true);
 
-    // Measure oriented bounding box and normalize to targetLength, grounded at y=0
-    const box = new THREE.Box3().setFromObject(wrapper);
-    const size = new THREE.Vector3();
+    // Check raw oriented bounding box: auto-rotate if sideways (X longer than Z)
+    let rawBox = new THREE.Box3().setFromObject(outer);
+    const rawSize = new THREE.Vector3();
+    rawBox.getSize(rawSize);
+
+    if (rawSize.x > rawSize.z * 1.12) {
+      clone.rotation.y = Math.PI / 2 + (car.rotationOffset ?? 0);
+      outer.updateMatrixWorld(true);
+      rawBox = new THREE.Box3().setFromObject(outer);
+      rawBox.getSize(rawSize);
+    } else if (car.rotationOffset) {
+      clone.rotation.y = car.rotationOffset;
+      outer.updateMatrixWorld(true);
+      rawBox = new THREE.Box3().setFromObject(outer);
+      rawBox.getSize(rawSize);
+    }
+
     const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
+    rawBox.getCenter(center);
 
-    const maxHoriz = Math.max(size.x, size.z, 0.001);
-    const targetLen = isCustomModel ? 4.6 : car.targetLength;
+    const maxHoriz = Math.max(rawSize.x, rawSize.z, 0.001);
+    const targetLen = car.category === 'F1' ? 5.2 : 4.65;
     const scale = targetLen / maxHoriz;
 
-    wrapper.scale.setScalar(scale);
-    wrapper.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-    wrapper.updateMatrixWorld(true);
+    outer.scale.setScalar(scale);
+    outer.position.set(-center.x * scale, -rawBox.min.y * scale, -center.z * scale);
+    outer.updateMatrixWorld(true);
 
-    const finalBox = new THREE.Box3().setFromObject(wrapper);
+    const finalBox = new THREE.Box3().setFromObject(outer);
     const finalSize = new THREE.Vector3();
     finalBox.getSize(finalSize);
 
     return {
-      normalizedScene: wrapper,
-      meshCount: meshes,
-      boundsHeight: finalSize.y,
+      wrapper: outer,
+      bounds: {
+        width: finalSize.x,
+        height: finalSize.y,
+        length: finalSize.z,
+        meshCount: meshes,
+      },
     };
-  }, [scene, car.rotationY, car.targetLength, isCustomModel]);
+  }, [scene, car.category, car.rotationOffset]);
 
-  // Apply dynamic bodywork paint & keep glass clear when inside the cockpit
   useEffect(() => {
-    const finish = getFinishParams(livery.finish);
-    const paintColor = new THREE.Color(livery.primary);
-    const accentColor = new THREE.Color(livery.accent);
-    const exactBodySet = new Set(car.bodyMaterials.map((n) => n.toLowerCase()));
-    let painted = 0;
+    onModelBounds(bounds);
+  }, [bounds, onModelBounds]);
 
-    const applyPaint = (mat: THREE.Material, color: THREE.Color) => {
-      if ('color' in mat && mat.color instanceof THREE.Color) {
-        mat.color.copy(color);
+  // Apply (or restore!) authentic original livery vs user-chosen custom paint override
+  // + keep window glass crystal clear when inside the cockpit
+  useEffect(() => {
+    const exactBodySet = new Set(car.paintMaterials.map((m) => m.toLowerCase()));
+    const isCockpit = chapter === 'cockpit';
+    const overrideColor = paintOverride ? new THREE.Color(paintOverride.color) : null;
+    const finish = paintOverride ? getFinishParams(paintOverride.finish) : null;
+
+    let appliedCount = 0;
+
+    const applyToMat = (mat: THREE.Material) => {
+      if (!(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) {
+        return;
       }
-      if (mat instanceof THREE.MeshPhysicalMaterial) {
+      const name = (mat.name || '').toLowerCase();
+
+      // Soften window glass opacity inside the cabin for unobstructed sightlines
+      if (isGlassMaterial(name)) {
+        if (isCockpit) {
+          mat.transparent = true;
+          mat.opacity = Math.min(mat.userData.origOpacity ?? 0.5, 0.14);
+          mat.depthWrite = false;
+        } else {
+          mat.transparent = Boolean(mat.userData.origTransparent);
+          mat.opacity = mat.userData.origOpacity ?? 1;
+          mat.depthWrite = Boolean(mat.userData.origDepthWrite);
+        }
+        mat.needsUpdate = true;
+        return;
+      }
+
+      const isTargetBody = exactBodySet.has(name);
+
+      if (paintOverride && overrideColor && finish && isTargetBody) {
+        mat.color.copy(overrideColor);
         mat.metalness = finish.metalness;
         mat.roughness = finish.roughness;
-        mat.clearcoat = finish.clearcoat;
-        mat.clearcoatRoughness = finish.clearcoatRoughness;
-      } else if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.metalness = finish.metalness;
-        mat.roughness = finish.roughness;
+        if (mat instanceof THREE.MeshPhysicalMaterial) {
+          mat.clearcoat = finish.clearcoat;
+          mat.clearcoatRoughness = finish.clearcoatRoughness;
+        }
+        mat.needsUpdate = true;
+        appliedCount++;
+      } else if (mat.userData.origColor) {
+        // Restore authentic factory/team UV livery & original PBR material properties
+        mat.color.copy(mat.userData.origColor);
+        mat.metalness = mat.userData.origMetalness;
+        mat.roughness = mat.userData.origRoughness;
+        if (mat instanceof THREE.MeshPhysicalMaterial) {
+          mat.clearcoat = mat.userData.origClearcoat ?? 0;
+          mat.clearcoatRoughness = mat.userData.origClearcoatRoughness ?? 0.1;
+        }
+        mat.needsUpdate = true;
       }
-      mat.needsUpdate = true;
     };
 
-    normalizedScene.traverse((obj) => {
+    wrapper.traverse((obj) => {
       if (!(obj as THREE.Mesh).isMesh) return;
       const mesh = obj as THREE.Mesh;
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-
-      materials.forEach((mat) => {
-        if (!mat) return;
-        const name = (mat.name || '').toLowerCase();
-
-        // Keep cockpit sightlines clear through glass windows when inside
-        if (isGlassMaterial(name)) {
-          if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
-            if (!mat.userData.origOpacity) {
-              mat.userData.origOpacity = mat.opacity;
-              mat.userData.origTransparent = mat.transparent;
-            }
-            if (isInteriorView) {
-              mat.transparent = true;
-              mat.opacity = Math.min(mat.userData.origOpacity, 0.18);
-              mat.depthWrite = false;
-            } else {
-              mat.transparent = Boolean(mat.userData.origTransparent);
-              mat.opacity = mat.userData.origOpacity;
-              mat.depthWrite = true;
-            }
-            mat.needsUpdate = true;
-          }
-          return;
-        }
-
-        // Exact bodywork match for built-in verified models
-        if (!isCustomModel && exactBodySet.has(name)) {
-          applyPaint(mat, paintColor);
-          painted++;
-          return;
-        }
-
-        // Accent brake calipers on models that expose 'caliper-paint'
-        if (name === 'caliper-paint') {
-          if ('color' in mat && mat.color instanceof THREE.Color) {
-            mat.color.copy(accentColor);
-            mat.needsUpdate = true;
-          }
-        }
-      });
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => m && applyToMat(m));
     });
 
     // Safe fallback for custom uploaded .glb files with arbitrary material names
-    if (painted === 0 && isCustomModel) {
-      normalizedScene.traverse((obj) => {
+    if (paintOverride && overrideColor && finish && appliedCount === 0 && car.customUrl) {
+      wrapper.traverse((obj) => {
         if (!(obj as THREE.Mesh).isMesh) return;
         const mesh = obj as THREE.Mesh;
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        materials.forEach((mat) => {
-          if (!mat) return;
-          if (!isPreservedMaterial(mat.name || '')) {
-            applyPaint(mat, paintColor);
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          if (!m) return;
+          if (!isPreservedMaterial(m.name || '')) {
+            if (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshPhysicalMaterial) {
+              m.color.copy(overrideColor);
+              m.metalness = finish.metalness;
+              m.roughness = finish.roughness;
+              m.needsUpdate = true;
+            }
           }
         });
       });
     }
+  }, [wrapper, car.paintMaterials, car.customUrl, paintOverride, chapter]);
 
-    onModelMeta?.({ meshCount });
-  }, [normalizedScene, car.bodyMaterials, livery, isCustomModel, isInteriorView, meshCount, onModelMeta]);
+  const isLight = theme === 'light';
+  const accel = formatZeroToSixty(car.zeroToSixtySec, unit);
+
+  // Hotspot pin coordinates derived safely from decoded model bounding box
+  const hotspotPins: Array<{ id: CameraChapter; label: string; pos: [number, number, number] }> = [
+    { id: 'headlights', label: 'Front Aero / Lights', pos: [0, bounds.height * 0.36, -bounds.length * 0.44] },
+    { id: 'wheel', label: 'Wheels & Brakes', pos: [-bounds.width * 0.46, 0.36, -bounds.length * 0.28] },
+    { id: 'engine', label: 'Engine / Sidepods', pos: [bounds.width * 0.28, bounds.height * 0.65, bounds.length * 0.16] },
+    { id: 'diffuser', label: 'Diffuser / Wing', pos: [0, bounds.height * 0.48, bounds.length * 0.46] },
+    { id: 'cockpit', label: 'Cockpit', pos: [0, bounds.height * 0.85, -bounds.length * 0.04] },
+  ];
 
   return (
     <group>
-      <primitive object={normalizedScene} />
+      <primitive object={wrapper} />
 
-      {/* Interactive Cockpit Hotspots */}
-      {isInteriorView &&
-        car.interiorHotspots.map((hotspot, index) => {
-          const isActive = activeHotspotId === hotspot.id;
-          const pos: [number, number, number] = [
-            hotspot.position[0],
-            Math.min(hotspot.position[1], Math.max(boundsHeight * 0.9, 0.85)),
-            hotspot.position[2],
-          ];
+      {/* Subtle Floating Turntable Leader-Line Label in Showroom Mode */}
+      {showFloatingLabel && chapter === 'showroom' && (
+        <Html
+          position={[bounds.width * 0.38, bounds.height + 0.42, -bounds.length * 0.12]}
+          zIndexRange={[15, 0]}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenSpecs();
+            }}
+            className="group relative flex flex-col items-start text-left"
+          >
+            <div
+              className={`rounded-md border px-3 py-2 shadow-lg backdrop-blur-md transition group-hover:scale-[1.02] ${
+                isLight
+                  ? 'border-zinc-900/15 bg-white/80 text-zinc-900'
+                  : 'border-white/15 bg-zinc-950/75 text-zinc-100'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] opacity-65">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: car.accentColor }}
+                />
+                <span>{car.category}</span>
+              </div>
+              <div className="mt-0.5 whitespace-nowrap font-display text-xs font-semibold">
+                {car.make} {car.model}
+              </div>
+              <div className="mt-1 flex items-center gap-2.5 font-mono text-[10px] tabular-nums opacity-80">
+                <span>{accel.value}</span>
+                <span className="opacity-40">|</span>
+                <span>{formatTopSpeed(car.topSpeedMph, unit)}</span>
+              </div>
+            </div>
+            {/* Thin vertical leader line down to the roof */}
+            <div
+              className={`ml-3 h-7 w-px ${isLight ? 'bg-zinc-900/35' : 'bg-white/35'}`}
+            />
+            <span
+              className="ml-[9px] h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: car.accentColor }}
+            />
+          </button>
+        </Html>
+      )}
+
+      {/* Subtle clickable aero & interior hotspot pins when exploring chapters */}
+      {chapter !== 'showroom' &&
+        chapter !== 'cockpit' &&
+        hotspotPins.map((pin) => {
+          const active = chapter === pin.id;
           return (
-            <Html key={hotspot.id} position={pos} center distanceFactor={2.1} zIndexRange={[20, 0]}>
+            <Html key={pin.id} position={pin.pos} center zIndexRange={[15, 0]}>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSelectHotspot(hotspot);
+                  onSelectChapter(pin.id);
                 }}
-                className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium shadow-lg backdrop-blur-md transition ${
-                  isActive
-                    ? 'scale-105 border-white bg-neutral-100 text-neutral-950'
-                    : 'border-white/25 bg-neutral-950/85 text-neutral-100 hover:border-white/60'
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-md transition ${
+                  active
+                    ? isLight
+                      ? 'border-zinc-900 bg-zinc-900 text-white'
+                      : 'border-white bg-white text-zinc-950'
+                    : isLight
+                    ? 'border-zinc-900/20 bg-white/80 text-zinc-800 hover:border-zinc-900/50'
+                    : 'border-white/25 bg-zinc-950/75 text-zinc-100 hover:border-white/60'
                 }`}
               >
                 <span
-                  className={`flex h-3.5 w-3.5 items-center justify-center rounded-full font-mono text-[9px] font-semibold ${
-                    isActive ? 'bg-neutral-950 text-white' : 'bg-white/15 text-white'
-                  }`}
-                >
-                  {index + 1}
-                </span>
-                <span className="max-w-[115px] truncate">{hotspot.label}</span>
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: car.accentColor }}
+                />
+                <span>{pin.label}</span>
               </button>
             </Html>
           );

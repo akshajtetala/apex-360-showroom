@@ -1,4 +1,13 @@
-import React, { Component, ErrorInfo, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import React, {
+  Component,
+  ErrorInfo,
+  ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
   ContactShadows,
@@ -10,34 +19,32 @@ import {
 } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
-import { InteriorHotspot, PaintLivery, VehicleSpec } from '../../types/car';
-import { GlbVehicleModel, getVehicleModelUrl } from './GlbVehicleModel';
-
-export type ViewMode = 'exterior' | 'interior';
-export type CameraPreset = 'exterior' | 'front' | 'rear' | 'wheel' | 'interior';
-export type StudioTheme = 'dark' | 'studio';
+import {
+  CameraChapter,
+  PaintSwatch,
+  SpeedUnit,
+  StudioTheme,
+  VehicleSpec,
+} from '../../types/car';
+import { GlbVehicleModel, ModelBounds, getModelUrl } from './GlbVehicleModel';
 
 interface VehicleStage3DProps {
   car: VehicleSpec;
-  livery: PaintLivery;
-  viewMode: ViewMode;
+  paintOverride: PaintSwatch | null;
+  chapter: CameraChapter;
+  theme: StudioTheme;
+  unit: SpeedUnit;
   autoRotate: boolean;
   resetNonce: number;
-  cameraPreset: CameraPreset;
-  studioTheme: StudioTheme;
-  customGlbUrl: string | null;
-  activeHotspotId: string | null;
-  onSelectHotspot: (hotspot: InteriorHotspot) => void;
+  showFloatingLabel: boolean;
+  onOpenSpecs: () => void;
+  onSelectChapter: (chapter: CameraChapter) => void;
   onDropGlbFile: (file: File) => void;
-  onResetCustomGlb: () => void;
-  onModelMeta?: (info: { meshCount: number }) => void;
+  onModelMeta: (bounds: ModelBounds) => void;
 }
 
-/**
- * Error boundary so a malformed custom .glb file fails gracefully without crashing the app.
- */
 class ModelErrorBoundary extends Component<
-  { children: ReactNode; resetKey: string; onReset: () => void },
+  { children: ReactNode; resetKey: string },
   { hasError: boolean; message: string }
 > {
   state = { hasError: false, message: '' };
@@ -47,7 +54,7 @@ class ModelErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('3D model load error:', error, info);
+    console.error('GLB Load Error:', error, info);
   }
 
   componentDidUpdate(prevProps: { resetKey: string }) {
@@ -59,24 +66,12 @@ class ModelErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0c0c0d]/95 p-6 text-center">
-          <div className="max-w-sm rounded-lg border border-white/10 bg-[#141416] p-6">
-            <h3 className="font-display text-base font-semibold text-white">
-              Could not load 3D model
-            </h3>
-            <p className="mt-2 text-xs text-neutral-400">
-              {this.state.message || 'Check that the .glb file is valid and try again.'}
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-zinc-950/90 p-6 text-center backdrop-blur-md">
+          <div className="max-w-sm rounded-xl border border-white/10 bg-zinc-900 p-5">
+            <h3 className="font-display text-sm font-semibold text-white">Model failed to load</h3>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              {this.state.message || 'Please check the .glb asset and try again.'}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                this.setState({ hasError: false, message: '' });
-                this.props.onReset();
-              }}
-              className="mt-4 rounded-md bg-neutral-100 px-4 py-2 text-xs font-semibold text-neutral-950 transition hover:bg-white"
-            >
-              Return to default model
-            </button>
           </div>
         </div>
       );
@@ -86,10 +81,150 @@ class ModelErrorBoundary extends Component<
 }
 
 /**
- * Dedicated first-person 360° look-around controller for Cockpit / Onboard view.
- * Avoids OrbitControls distance-clamping bugs and never clips through seats or roofs.
+ * Smoothly cross-fades 3D studio background, fog, floor, and lighting
+ * between Dark Studio (#09090b) and Light Cyclorama (#f4f4f5)
+ * WITHOUT reloading the .glb model or resetting the camera angle!
  */
-const InteriorLookControls: React.FC<{
+const ThemeRig: React.FC<{
+  theme: StudioTheme;
+  accentColor: string;
+  floorMatRef: React.MutableRefObject<THREE.MeshStandardMaterial | null>;
+  isCockpit: boolean;
+  cockpitEye: [number, number, number];
+}> = ({ theme, accentColor, floorMatRef, isCockpit, cockpitEye }) => {
+  const { scene, gl } = useThree();
+  const isLight = theme === 'light';
+
+  const bgTarget = useRef(new THREE.Color('#09090b'));
+  const floorTarget = useRef(new THREE.Color('#101014'));
+  const ambientRef = useRef<THREE.AmbientLight | null>(null);
+  const keyRef = useRef<THREE.SpotLight | null>(null);
+  const fillRef = useRef<THREE.SpotLight | null>(null);
+
+  useEffect(() => {
+    bgTarget.current.set(isLight ? '#f4f4f5' : '#09090b');
+    floorTarget.current.set(isLight ? '#e9e9ec' : '#101014');
+    gl.toneMappingExposure = isLight ? 1.08 : 1.18;
+  }, [isLight, gl]);
+
+  useFrame((_, delta) => {
+    const t = Math.min(1, delta * 4.5);
+    if (scene.background instanceof THREE.Color) {
+      scene.background.lerp(bgTarget.current, t);
+    }
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.lerp(bgTarget.current, t);
+    }
+    if (floorMatRef.current) {
+      floorMatRef.current.color.lerp(floorTarget.current, t);
+      floorMatRef.current.metalness = THREE.MathUtils.lerp(
+        floorMatRef.current.metalness,
+        isLight ? 0.14 : 0.62,
+        t
+      );
+      floorMatRef.current.roughness = THREE.MathUtils.lerp(
+        floorMatRef.current.roughness,
+        isLight ? 0.78 : 0.58,
+        t
+      );
+    }
+    if (ambientRef.current) {
+      ambientRef.current.intensity = THREE.MathUtils.lerp(
+        ambientRef.current.intensity,
+        isLight ? 1.05 : 0.45,
+        t
+      );
+    }
+    if (keyRef.current) {
+      keyRef.current.intensity = THREE.MathUtils.lerp(
+        keyRef.current.intensity,
+        isLight ? 85 : 105,
+        t
+      );
+    }
+    if (fillRef.current) {
+      fillRef.current.intensity = THREE.MathUtils.lerp(
+        fillRef.current.intensity,
+        isLight ? 52 : 58,
+        t
+      );
+    }
+  });
+
+  return (
+    <>
+      <ambientLight ref={ambientRef} intensity={0.45} />
+      <spotLight
+        ref={keyRef}
+        position={[-5.5, 9.5, -6]}
+        angle={0.46}
+        penumbra={0.9}
+        intensity={105}
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+      />
+      <spotLight
+        ref={fillRef}
+        position={[6.5, 7, 5]}
+        angle={0.55}
+        penumbra={0.95}
+        intensity={58}
+        color={isLight ? '#fffdf8' : '#e0f2fe'}
+      />
+      <directionalLight position={[0, 8, -4]} intensity={isLight ? 1.15 : 0.6} color="#ffffff" />
+
+      {/* Crisp cockpit fill bounce so leather, carbon, and gauges are readable */}
+      {isCockpit && (
+        <pointLight
+          position={[cockpitEye[0], cockpitEye[1] + 0.14, cockpitEye[2]]}
+          intensity={isLight ? 3.0 : 4.2}
+          distance={4}
+          color="#f8fafc"
+        />
+      )}
+
+      <Environment resolution={256}>
+        <group rotation={[-Math.PI / 3, 0, 0]}>
+          <Lightformer
+            form="rect"
+            intensity={isLight ? 3.8 : 4.8}
+            color="#ffffff"
+            position={[0, 6, -1]}
+            scale={[18, 4.2, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={isLight ? 2.8 : 2.5}
+            color={isLight ? '#f4f4f5' : '#e0f2fe'}
+            position={[6.5, 2.8, 2]}
+            scale={[8, 2.6, 1]}
+            rotation={[0, Math.PI / 2, 0]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={isLight ? 2.4 : 2.0}
+            color={isLight ? '#fafafa' : '#f1f5f9'}
+            position={[-6.5, 2.8, 2]}
+            scale={[8, 2.6, 1]}
+            rotation={[0, -Math.PI / 2, 0]}
+          />
+          <Lightformer
+            form="ring"
+            intensity={isLight ? 1.0 : 2.2}
+            color={isLight ? '#ffffff' : accentColor}
+            position={[0, 6.8, 0]}
+            scale={5.5}
+          />
+        </group>
+      </Environment>
+    </>
+  );
+};
+
+/**
+ * Collision-free first-person 360° Cockpit / Onboard look-around controller.
+ */
+const CockpitLookControls: React.FC<{
   eye: [number, number, number];
   target: [number, number, number];
   resetKey: string;
@@ -97,90 +232,78 @@ const InteriorLookControls: React.FC<{
   const { camera, gl } = useThree();
   const yawRef = useRef(0);
   const pitchRef = useRef(0);
-  const targetYawRef = useRef(0);
-  const targetPitchRef = useRef(0);
-  const isDraggingRef = useRef(false);
-  const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const tYawRef = useRef(0);
+  const tPitchRef = useRef(0);
+  const draggingRef = useRef(false);
+  const lastRef = useRef({ x: 0, y: 0 });
   const eulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
 
-  // Snap straight into driver's seat and aim at target on mount/switch
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
-    persp.fov = 62;
+    persp.fov = 64;
     persp.updateProjectionMatrix();
     camera.position.set(eye[0], eye[1], eye[2]);
 
     const dx = target[0] - eye[0];
     const dy = target[1] - eye[1];
     const dz = target[2] - eye[2];
-    const horizDist = Math.max(Math.hypot(dx, dz), 0.0001);
+    const horiz = Math.max(Math.hypot(dx, dz), 0.0001);
 
-    // Three.js camera looks down local -Z:
     const initYaw = Math.atan2(-dx, -dz);
-    const initPitch = Math.atan2(dy, horizDist);
+    const initPitch = Math.atan2(dy, horiz);
 
     yawRef.current = initYaw;
     pitchRef.current = initPitch;
-    targetYawRef.current = initYaw;
-    targetPitchRef.current = initPitch;
+    tYawRef.current = initYaw;
+    tPitchRef.current = initPitch;
 
     eulerRef.current.set(initPitch, initYaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(eulerRef.current);
   }, [camera, eye, target, resetKey]);
 
-  // Smooth drag-to-look + scroll FOV zoom
   useEffect(() => {
     const dom = gl.domElement;
     dom.style.cursor = 'grab';
 
-    const onPointerDown = (e: PointerEvent) => {
-      isDraggingRef.current = true;
-      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    const onDown = (e: PointerEvent) => {
+      draggingRef.current = true;
+      lastRef.current = { x: e.clientX, y: e.clientY };
       dom.style.cursor = 'grabbing';
     };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (!isDraggingRef.current) return;
-      const dx = e.clientX - lastPointerRef.current.x;
-      const dy = e.clientY - lastPointerRef.current.y;
-      lastPointerRef.current = { x: e.clientX, y: e.clientY };
-
-      targetYawRef.current += dx * 0.0055;
-      targetPitchRef.current = THREE.MathUtils.clamp(
-        targetPitchRef.current + dy * 0.0045,
-        -1.05,
-        1.05
-      );
+    const onMove = (e: PointerEvent) => {
+      if (!draggingRef.current) return;
+      const dx = e.clientX - lastRef.current.x;
+      const dy = e.clientY - lastRef.current.y;
+      lastRef.current = { x: e.clientX, y: e.clientY };
+      tYawRef.current += dx * 0.0055;
+      tPitchRef.current = THREE.MathUtils.clamp(tPitchRef.current + dy * 0.0045, -1.0, 1.0);
     };
-
-    const onPointerUp = () => {
-      isDraggingRef.current = false;
+    const onUp = () => {
+      draggingRef.current = false;
       dom.style.cursor = 'grab';
     };
-
     const onWheel = (e: WheelEvent) => {
       const persp = camera as THREE.PerspectiveCamera;
-      persp.fov = THREE.MathUtils.clamp(persp.fov + e.deltaY * 0.03, 36, 78);
+      persp.fov = THREE.MathUtils.clamp(persp.fov + e.deltaY * 0.03, 38, 78);
       persp.updateProjectionMatrix();
     };
 
-    dom.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
+    dom.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
     dom.addEventListener('wheel', onWheel, { passive: true });
-
     return () => {
-      dom.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
+      dom.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
       dom.removeEventListener('wheel', onWheel);
       dom.style.cursor = 'auto';
     };
   }, [gl, camera]);
 
   useFrame((_, delta) => {
-    yawRef.current = THREE.MathUtils.damp(yawRef.current, targetYawRef.current, 10, delta);
-    pitchRef.current = THREE.MathUtils.damp(pitchRef.current, targetPitchRef.current, 10, delta);
+    yawRef.current = THREE.MathUtils.damp(yawRef.current, tYawRef.current, 10, delta);
+    pitchRef.current = THREE.MathUtils.damp(pitchRef.current, tPitchRef.current, 10, delta);
     eulerRef.current.set(pitchRef.current, yawRef.current, 0, 'YXZ');
     camera.quaternion.setFromEuler(eulerRef.current);
   });
@@ -189,51 +312,68 @@ const InteriorLookControls: React.FC<{
 };
 
 /**
- * Smooth damped exterior turntable OrbitControls with one-click camera angle transitions.
+ * Exterior camera controller with smooth damped chapter transitions
+ * (Showroom 3/4, Headlights, Engine Bay, Diffuser, Wheels/Brakes).
+ * Switching Light/Dark theme NEVER triggers a camera reset!
  */
-const ExteriorOrbitRig: React.FC<{
-  car: VehicleSpec;
-  cameraPreset: CameraPreset;
+const ExteriorCameraRig: React.FC<{
+  bounds: ModelBounds;
+  chapter: CameraChapter;
   autoRotate: boolean;
   resetNonce: number;
-}> = ({ car, cameraPreset, autoRotate, resetNonce }) => {
+  carId: string;
+}> = ({ bounds, chapter, autoRotate, resetNonce, carId }) => {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const { camera } = useThree();
   const transitioningRef = useRef(false);
-  const desiredPosRef = useRef(new THREE.Vector3(-4.0, 1.48, -4.45));
-  const desiredTargetRef = useRef(new THREE.Vector3(0, 0.45, 0));
+  const desiredPosRef = useRef(new THREE.Vector3(-4.1, 1.5, -4.4));
+  const desiredTargetRef = useRef(new THREE.Vector3(0, 0.48, 0));
   const desiredFovRef = useRef(36);
 
   useEffect(() => {
-    if (cameraPreset === 'wheel') {
-      desiredPosRef.current.set(...car.wheelCamera);
-      desiredTargetRef.current.set(...car.wheelFocus);
-      desiredFovRef.current = 32;
-    } else if (cameraPreset === 'front') {
-      desiredPosRef.current.set(2.3, 1.0, -4.25);
-      desiredTargetRef.current.set(0, 0.46, -0.25);
-      desiredFovRef.current = 35;
-    } else if (cameraPreset === 'rear') {
-      desiredPosRef.current.set(2.55, 1.18, 4.25);
-      desiredTargetRef.current.set(0, 0.48, 0.25);
-      desiredFovRef.current = 35;
-    } else {
-      const dist = car.targetLength > 5 ? 4.85 : 4.2;
-      desiredPosRef.current.set(-dist * 0.92, 1.48, -dist);
-      desiredTargetRef.current.set(0, 0.45, 0);
-      desiredFovRef.current = 36;
+    const { width, height, length } = bounds;
+    const dist = Math.max(length * 0.92, 4.15);
+
+    switch (chapter) {
+      case 'headlights':
+        desiredPosRef.current.set(width * 0.85, Math.max(height * 0.56, 0.72), -length * 0.82);
+        desiredTargetRef.current.set(0, height * 0.34, -length * 0.36);
+        desiredFovRef.current = 32;
+        break;
+      case 'engine':
+        desiredPosRef.current.set(width * 1.15, Math.max(height * 1.35, 1.45), length * 0.42);
+        desiredTargetRef.current.set(0, height * 0.48, length * 0.14);
+        desiredFovRef.current = 34;
+        break;
+      case 'diffuser':
+        desiredPosRef.current.set(width * 0.82, Math.max(height * 0.62, 0.76), length * 0.9);
+        desiredTargetRef.current.set(0, height * 0.36, length * 0.36);
+        desiredFovRef.current = 33;
+        break;
+      case 'wheel':
+        desiredPosRef.current.set(-width * 1.28, 0.62, -length * 0.46);
+        desiredTargetRef.current.set(-width * 0.42, 0.35, -length * 0.28);
+        desiredFovRef.current = 30;
+        break;
+      case 'showroom':
+      default:
+        desiredPosRef.current.set(-dist * 0.9, Math.max(height * 1.2, 1.48), -dist);
+        desiredTargetRef.current.set(0, height * 0.38, 0);
+        desiredFovRef.current = 36;
+        break;
     }
     transitioningRef.current = true;
-  }, [car.id, car.targetLength, car.wheelCamera, car.wheelFocus, cameraPreset, resetNonce]);
+  }, [chapter, resetNonce, carId, bounds.width, bounds.height, bounds.length]);
 
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls || !transitioningRef.current) return;
 
-    const lambda = 6.5;
+    const lambda = 6.2;
     camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredPosRef.current.x, lambda, delta);
     camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredPosRef.current.y, lambda, delta);
     camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredPosRef.current.z, lambda, delta);
+
     controls.target.x = THREE.MathUtils.damp(controls.target.x, desiredTargetRef.current.x, lambda, delta);
     controls.target.y = THREE.MathUtils.damp(controls.target.y, desiredTargetRef.current.y, lambda, delta);
     controls.target.z = THREE.MathUtils.damp(controls.target.z, desiredTargetRef.current.z, lambda, delta);
@@ -264,33 +404,54 @@ const ExteriorOrbitRig: React.FC<{
       onStart={() => {
         transitioningRef.current = false;
       }}
-      autoRotate={autoRotate && !transitioningRef.current}
-      autoRotateSpeed={0.75}
-      minDistance={1.9}
-      maxDistance={11.5}
+      autoRotate={autoRotate && chapter === 'showroom' && !transitioningRef.current}
+      autoRotateSpeed={0.78}
+      minDistance={1.65}
+      maxDistance={12}
       minPolarAngle={0.14}
       maxPolarAngle={Math.PI / 2 - 0.025}
     />
   );
 };
 
-const LoadingOverlay: React.FC = () => {
+const StageLoaderOverlay: React.FC<{ theme: StudioTheme; accentColor: string }> = ({
+  theme,
+  accentColor,
+}) => {
   const { active, progress } = useProgress();
   if (!active) return null;
+  const isLight = theme === 'light';
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[#0c0c0d]/80 backdrop-blur-sm">
-      <div className="w-64 rounded-lg border border-white/10 bg-[#141416] p-5 text-center">
-        <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
-          Loading model
+    <div
+      className={`pointer-events-none absolute inset-0 z-30 flex items-center justify-center backdrop-blur-sm ${
+        isLight ? 'bg-zinc-100/70' : 'bg-zinc-950/70'
+      }`}
+    >
+      <div
+        className={`w-64 rounded-xl border p-4 text-center shadow-2xl ${
+          isLight
+            ? 'border-zinc-900/10 bg-white/90 text-zinc-900'
+            : 'border-white/10 bg-zinc-900/90 text-zinc-100'
+        }`}
+      >
+        <div className="font-mono text-[10px] uppercase tracking-[0.18em] opacity-60">
+          Loading .glb studio model
         </div>
-        <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
+        <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums">
           {Math.round(progress)}%
         </div>
-        <div className="mt-3 h-[2px] w-full overflow-hidden bg-white/10">
+        <div
+          className={`mt-2.5 h-1 w-full overflow-hidden rounded-full ${
+            isLight ? 'bg-zinc-200' : 'bg-white/10'
+          }`}
+        >
           <div
-            className="h-full bg-neutral-100 transition-all duration-150"
-            style={{ width: `${Math.max(5, Math.min(100, progress))}%` }}
+            className="h-full rounded-full transition-all duration-150"
+            style={{
+              width: `${Math.max(6, Math.min(100, progress))}%`,
+              backgroundColor: accentColor,
+            }}
           />
         </div>
       </div>
@@ -300,37 +461,58 @@ const LoadingOverlay: React.FC = () => {
 
 export const VehicleStage3D: React.FC<VehicleStage3DProps> = ({
   car,
-  livery,
-  viewMode,
+  paintOverride,
+  chapter,
+  theme,
+  unit,
   autoRotate,
   resetNonce,
-  cameraPreset,
-  studioTheme,
-  customGlbUrl,
-  activeHotspotId,
-  onSelectHotspot,
+  showFloatingLabel,
+  onOpenSpecs,
+  onSelectChapter,
   onDropGlbFile,
-  onResetCustomGlb,
   onModelMeta,
 }) => {
-  const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const modelUrl = getVehicleModelUrl(car, customGlbUrl);
+  const [dragging, setDragging] = useState(false);
+  const [bounds, setBounds] = useState<ModelBounds>({
+    width: 1.95,
+    height: 1.25,
+    length: 4.65,
+    meshCount: 0,
+  });
+  const floorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
 
-  const isBrightStudio = studioTheme === 'studio';
-  const bgHex = isBrightStudio ? '#1b1d22' : '#0b0b0d';
-  const floorHex = isBrightStudio ? '#20232a' : '#101013';
+  const handleModelBounds = useCallback(
+    (b: ModelBounds) => {
+      setBounds(b);
+      onModelMeta(b);
+    },
+    [onModelMeta]
+  );
+
+  // Derive safe, collision-free cockpit eye & look-at target from real decoded bounds
+  const cockpitEye: [number, number, number] = car.hasOpenCockpit
+    ? [0, Math.max(bounds.height * 0.88, 0.9), bounds.length * 0.14]
+    : [-bounds.width * 0.16, Math.max(bounds.height * 0.7, 0.82), bounds.length * 0.04];
+
+  const cockpitTarget: [number, number, number] = car.hasOpenCockpit
+    ? [0, Math.max(bounds.height * 0.56, 0.58), -bounds.length * 0.38]
+    : [-bounds.width * 0.16, Math.max(bounds.height * 0.61, 0.7), -bounds.length * 0.24];
+
+  const isLight = theme === 'light';
+  const modelUrl = getModelUrl(car);
 
   return (
     <div
       className="relative h-full w-full"
       onDragOver={(e) => {
         e.preventDefault();
-        setIsDraggingFile(true);
+        setDragging(true);
       }}
-      onDragLeave={() => setIsDraggingFile(false)}
+      onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
         e.preventDefault();
-        setIsDraggingFile(false);
+        setDragging(false);
         const file = e.dataTransfer.files?.[0];
         if (
           file &&
@@ -340,124 +522,119 @@ export const VehicleStage3D: React.FC<VehicleStage3DProps> = ({
         }
       }}
     >
-      <LoadingOverlay />
+      <StageLoaderOverlay theme={theme} accentColor={car.accentColor} />
 
-      {isDraggingFile && (
-        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border border-dashed border-white/40 bg-black/60 backdrop-blur-sm">
-          <div className="rounded-lg border border-white/15 bg-[#141416] px-6 py-4 text-center">
-            <div className="font-display text-sm font-semibold text-white">Drop .glb / .gltf file</div>
-            <div className="mt-1 text-xs text-neutral-400">Load your own 3D model into the garage</div>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-red-500 bg-black/50 backdrop-blur-sm">
+          <div className="rounded-xl border border-white/15 bg-zinc-950/90 px-6 py-4 text-center text-white">
+            <div className="font-display text-base font-semibold">Drop .GLB / .GLTF Model</div>
+            <div className="mt-1 text-xs text-zinc-400">
+              Load straight into the showroom turntable
+            </div>
           </div>
         </div>
       )}
 
-      <ModelErrorBoundary resetKey={modelUrl} onReset={onResetCustomGlb}>
+      <ModelErrorBoundary resetKey={modelUrl}>
         <Canvas
           shadows
           dpr={[1, 2]}
-          camera={{ position: [-3.9, 1.48, -4.2], fov: 36, near: 0.03, far: 100 }}
+          camera={{ position: [-4.1, 1.5, -4.4], fov: 36, near: 0.03, far: 100 }}
           gl={{
             antialias: true,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: isBrightStudio ? 1.32 : 1.15,
+            toneMappingExposure: 1.18,
           }}
           className="h-full w-full"
         >
-          <color attach="background" args={[bgHex]} />
-          <fog attach="fog" args={[bgHex, 15, 36]} />
+          <color attach="background" args={['#09090b']} />
+          <fog attach="fog" args={['#09090b', 15, 38]} />
 
-          {/* Clean Overhead Studio Softbox Lighting */}
-          <ambientLight intensity={isBrightStudio ? 0.72 : 0.45} />
-          <spotLight
-            position={[-5, 9, -6]}
-            angle={0.44}
-            penumbra={0.85}
-            intensity={isBrightStudio ? 120 : 95}
-            castShadow
-            shadow-mapSize={[1024, 1024]}
+          <ThemeRig
+            theme={theme}
+            accentColor={car.accentColor}
+            floorMatRef={floorMatRef}
+            isCockpit={chapter === 'cockpit'}
+            cockpitEye={cockpitEye}
           />
-          <spotLight
-            position={[6, 7, 5]}
-            angle={0.5}
-            penumbra={0.9}
-            intensity={isBrightStudio ? 68 : 50}
-            color="#e5e7eb"
-          />
-
-          {/* Driver-head cockpit fill light (only active inside Cockpit / Onboard mode) */}
-          {viewMode === 'interior' && (
-            <pointLight
-              position={[car.cockpitEye[0], car.cockpitEye[1] + 0.12, car.cockpitEye[2]]}
-              intensity={3.2}
-              distance={3.5}
-              color="#f8fafc"
-            />
-          )}
-
-          {/* Offline Studio Softboxes */}
-          <Environment resolution={256}>
-            <group rotation={[-Math.PI / 3, 0, 0]}>
-              <Lightformer form="rect" intensity={4.5} color="#ffffff" position={[0, 6, -1]} scale={[16, 3.8, 1]} />
-              <Lightformer form="rect" intensity={2.4} color="#f1f5f9" position={[6, 2.5, 2]} scale={[7.5, 2.4, 1]} rotation={[0, Math.PI / 2, 0]} />
-              <Lightformer form="rect" intensity={2.0} color="#e5e7eb" position={[-6, 2.5, 2]} scale={[7.5, 2.4, 1]} rotation={[0, -Math.PI / 2, 0]} />
-            </group>
-          </Environment>
 
           <Suspense fallback={null}>
             <GlbVehicleModel
               car={car}
-              livery={livery}
-              modelUrl={modelUrl}
-              isCustomModel={Boolean(customGlbUrl)}
-              isInteriorView={viewMode === 'interior'}
-              activeHotspotId={activeHotspotId}
-              onSelectHotspot={onSelectHotspot}
-              onModelMeta={onModelMeta}
+              paintOverride={paintOverride}
+              chapter={chapter}
+              theme={theme}
+              unit={unit}
+              showFloatingLabel={showFloatingLabel}
+              onOpenSpecs={onOpenSpecs}
+              onSelectChapter={onSelectChapter}
+              onModelBounds={handleModelBounds}
             />
           </Suspense>
 
-          {/* Subtle Turntable Ring */}
-          {viewMode === 'exterior' && (
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
-              <ringGeometry args={[3.15, 3.17, 96]} />
-              <meshBasicMaterial color="#ffffff" transparent opacity={0.14} />
-            </mesh>
+          {/* Subtle Showroom Turntable Rings */}
+          {chapter !== 'cockpit' && (
+            <group position={[0, 0.004, 0]}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[3.05, 3.08, 96]} />
+                <meshBasicMaterial
+                  color={isLight ? '#18181b' : car.accentColor}
+                  transparent
+                  opacity={isLight ? 0.14 : 0.42}
+                />
+              </mesh>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[3.58, 3.595, 96]} />
+                <meshBasicMaterial
+                  color={isLight ? '#18181b' : '#ffffff'}
+                  transparent
+                  opacity={0.1}
+                />
+              </mesh>
+            </group>
           )}
 
-          {/* Matte Reflective Studio Floor */}
+          {/* Reflective / Cyclorama Floor */}
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-            <planeGeometry args={[52, 52]} />
+            <planeGeometry args={[60, 60]} />
             <MeshReflectorMaterial
+              ref={floorMatRef as React.RefObject<never>}
               blur={[300, 90]}
               resolution={512}
               mixBlur={0.95}
-              mixStrength={26}
-              roughness={isBrightStudio ? 0.54 : 0.66}
+              mixStrength={isLight ? 10 : 28}
+              roughness={0.58}
               depthScale={1.0}
               minDepthThreshold={0.4}
               maxDepthThreshold={1.4}
-              color={floorHex}
-              metalness={0.55}
-              mirror={0.32}
+              color="#101014"
+              metalness={0.62}
+              mirror={isLight ? 0.12 : 0.34}
             />
           </mesh>
 
-          <ContactShadows position={[0, 0.008, 0]} opacity={0.62} scale={10} blur={2.2} far={3} />
+          <ContactShadows
+            position={[0, 0.008, 0]}
+            opacity={isLight ? 0.42 : 0.68}
+            scale={11}
+            blur={2.4}
+            far={3.5}
+          />
 
-          {/* Distinct Controller per Mode — zero conflict between Exterior orbit and Cockpit 360° */}
-          {viewMode === 'interior' ? (
-            <InteriorLookControls
-              eye={car.cockpitEye}
-              target={car.cockpitTarget}
+          {chapter === 'cockpit' ? (
+            <CockpitLookControls
+              eye={cockpitEye}
+              target={cockpitTarget}
               resetKey={`${car.id}-${resetNonce}`}
             />
           ) : (
-            <ExteriorOrbitRig
-              car={car}
-              cameraPreset={cameraPreset}
+            <ExteriorCameraRig
+              bounds={bounds}
+              chapter={chapter}
               autoRotate={autoRotate}
               resetNonce={resetNonce}
+              carId={car.id}
             />
           )}
         </Canvas>
